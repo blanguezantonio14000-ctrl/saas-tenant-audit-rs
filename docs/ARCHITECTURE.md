@@ -10,6 +10,8 @@ Two independent Rust services plus one shared contract crate:
 
 This repository is infrastructure, not a business application. Upstream applications integrate over HTTP and must never write the `sta_*` tables directly.
 
+**Transaction boundary**: HTTP integration means an upstream business change and its audit event are NOT atomically committed — see [TRANSACTION_BOUNDARY.md](TRANSACTION_BOUNDARY.md). The `sta_event_outbox` table is shipped with DDL and read/updated by the relay, but the producer is outside this repository.
+
 ## Data ownership
 
 | Area | Authoritative store | Notes |
