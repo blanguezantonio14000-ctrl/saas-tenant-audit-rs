@@ -1,0 +1,29 @@
+[package]
+name = "audit-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Kafka Producer/Consumer 依赖 librdkafka（C 库），在 Linux 生产镜像中启用：
+#   cargo build --release --features kafka
+kafka = ["dep:rdkafka"]
+
+[dependencies]
+tenant-audit-common.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+async-trait.workspace = true
+rdkafka = { version = "0.37", features = ["cmake-build"], optional = true }

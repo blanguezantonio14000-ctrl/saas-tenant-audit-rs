@@ -1,0 +1,65 @@
+services:
+  mysql:
+    image: mysql:8.4
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sta_db}
+      MYSQL_USER: ${MYSQL_USER:-sta_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tenant-service:
+    build:
+      context: .
+      args:
+        SERVICE: tenant-service
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-sta_app}:${MYSQL_PASSWORD:-change-me}@mysql:3306/${MYSQL_DATABASE:-sta_db}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in .env}
+      PLATFORM_SCOPE_TOKEN: ${PLATFORM_SCOPE_TOKEN:-}
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      DEV_ALLOW_UNAUTHENTICATED: ${DEV_ALLOW_UNAUTHENTICATED:-true}
+      TENANT_BOUNDARY_ENABLED: ${TENANT_BOUNDARY_ENABLED:-true}
+      INTERNAL_SIG_REQUIRED: ${INTERNAL_SIG_REQUIRED:-false}
+      TENANT_SERVICE_ADDR: 0.0.0.0:8081
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  audit-service:
+    build:
+      context: .
+      args:
+        SERVICE: audit-service
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-sta_app}:${MYSQL_PASSWORD:-change-me}@mysql:3306/${MYSQL_DATABASE:-sta_db}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in .env}
+      PLATFORM_SCOPE_TOKEN: ${PLATFORM_SCOPE_TOKEN:-}
+      TENANT_BOUNDARY_ENABLED: ${TENANT_BOUNDARY_ENABLED:-true}
+      INTERNAL_SIG_REQUIRED: ${INTERNAL_SIG_REQUIRED:-false}
+      AUDIT_SERVICE_ADDR: 0.0.0.0:8082
+      SERVICE_MODE: ${SERVICE_MODE:-all}
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-}
+      ES_INDEX_AUDIT: ${ES_INDEX_AUDIT:-sta-audit-v1}
+      ES_USERNAME: ${ES_USERNAME:-}
+      ES_PASSWORD: ${ES_PASSWORD:-}
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
