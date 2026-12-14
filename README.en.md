@@ -113,6 +113,15 @@ The reference point is the common Spring Boot + Spring Security + Spring Data JP
 
 6. **Dual-mode mounting**: the same handlers are mounted under both `/internal/v1` (service-to-service) and `/api/v1` (trusted gateway), so two caller styles never require two code paths.
 
+### ⚠️ Transaction boundary (read this first)
+
+Outbox guarantees reliable delivery **after** a commit — it does **not** guarantee cross-service atomicity. YuanHeng provides idempotent audit-event persistence, an optional ES replica, and an Outbox relay that reads/dispatches; `ingest()` runs three separate statements with no explicit local transaction, and this repository contains no INSERT into `sta_event_outbox` (the producer lives outside). An upstream business change and its audit event are separated by a business `COMMIT` plus an HTTP call; a crash in between can leave business data without an audit event.
+
+- For true atomicity, use **Plan A**: the business service writes its own outbox row in the same local transaction as the business change, then a relay publishes by stable `event_id`.
+- The current default is **Plan B**: an independent Audit Service over HTTP with a short inconsistency window, mitigated by retries, idempotency, compensation, and reconciliation.
+
+See [`docs/TRANSACTION_BOUNDARY.md`](docs/TRANSACTION_BOUNDARY.md) for the Plan A SQL example and the Plan B checklist. Do not describe the current design as "business data and audit events atomically committed in one transaction".
+
 ---
 
 ## 5. Quick start
