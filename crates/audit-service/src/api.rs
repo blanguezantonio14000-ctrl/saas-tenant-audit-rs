@@ -327,6 +327,83 @@ async fn get_export(
     })))
 }
 
+// ---------------------------------------------------------------- 完整性 / WORM（ADR-WORM-001）
+
+/// GET /api/v1/audit/integrity/verify?fromSeq=&toSeq= —— 校验哈希链。
+async fn verify_integrity(
+    State(state): State<AppState>,
+    Query(q): Query<IntegrityQuery>,
+) -> ApiResult<ApiEnvelope<Value>> {
+    let from = q.from_seq.unwrap_or(1);
+    let to = q.to_seq.ok_or_else(|| ApiError::bad_request("必须提供 toSeq"))?;
+    if from < 1 || to < from {
+        return Err(ApiError::bad_request("fromSeq / toSeq 非法"));
+    }
+    Ok(ApiEnvelope::success(
+        crate::integrity::verify_chain_range(&state, from, to).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IntegrityQuery {
+    from_seq: Option<i64>,
+    to_seq: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateDigestRequest {
+    to_seq: i64,
+}
+
+/// POST /api/v1/audit/integrity/digest { toSeq } —— 生成签名摘要。
+async fn create_digest(
+    State(state): State<AppState>,
+    Json(req): Json<CreateDigestRequest>,
+) -> ApiResult<ApiEnvelope<Value>> {
+    if req.to_seq < 1 {
+        return Err(ApiError::bad_request("toSeq 必须为正整数"));
+    }
+    Ok(ApiEnvelope::success(
+        crate::integrity::create_digest(&state, req.to_seq).await?,
+    ))
+}
+
+/// GET /api/v1/audit/integrity/digest/{id}/verify —— 离线验签摘要。
+async fn verify_digest(
+    State(state): State<AppState>,
+    Path(digest_id): Path<String>,
+) -> ApiResult<ApiEnvelope<Value>> {
+    let digest_id = crate::query::safe_id(&digest_id, "digestId")?;
+    Ok(ApiEnvelope::success(
+        crate::integrity::verify_digest_by_id(&state, &digest_id).await?,
+    ))
+}
+
+/// GET /api/v1/audit/integrity/public-key —— 分发验签公钥与指纹。
+async fn public_key_info(State(state): State<AppState>) -> ApiResult<ApiEnvelope<Value>> {
+    let pem = state.config.audit_public_key_pem.as_deref().ok_or_else(|| {
+        ApiError::new(
+            codes::AUDIT_DIGEST_FAILED,
+            "未配置 AUDIT_PUBLIC_KEY_PEM",
+            StatusCode::NOT_FOUND,
+        )
+    })?;
+    let fp = tenant_audit_common::integrity::fingerprint(pem).map_err(|e| {
+        ApiError::new(
+            codes::AUDIT_DIGEST_FAILED,
+            format!("公钥指纹计算失败: {}", e),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        )
+    })?;
+    Ok(ApiEnvelope::success(json!({
+        "publicKeyPem": pem,
+        "fingerprint": fp,
+        "algorithm": "RSA-PSS-SHA256"
+    })))
+}
+
 // ---------------------------------------------------------------- Router
 
 pub fn router(state: AppState) -> Router {
@@ -352,6 +429,157 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/audit/alerts/{alert_id}/handle",
             post(crate::alert::handle_alert),
+        )
+        // ADR-WORM-001：审计完整性 / WORM
+        .route("/api/v1/audit/integrity/verify", get(verify_integrity))
+        .route("/api/v1/audit/integrity/digest", post(create_digest))
+        .route(
+            "/api/v1/audit/integrity/digest/{digest_id}/verify",
+            get(verify_digest),
+        )
+        .route("/api/v1/audit/integrity/public-key", get(public_key_info))
+        // ADR-RET-001：合规留存 / 冷热分层 / 归档投递
+        .route(
+            "/internal/v1/retention/policies",
+            get(crate::retention_api::list_policies).post(crate::retention_api::save_policy),
+        )
+        .route(
+            "/internal/v1/retention/policies/{tenant_id}/compliance",
+            get(crate::retention_api::compliance),
+        )
+        .route(
+            "/internal/v1/retention/tiers/{tenant_id}",
+            get(crate::retention_api::tier_summary),
+        )
+        .route(
+            "/internal/v1/retention/archive/manifest",
+            post(crate::retention_api::generate_manifest),
+        )
+        .route(
+            "/internal/v1/retention/archive/manifests/{tenant_id}",
+            get(crate::retention_api::list_manifests),
+        )
+        .route(
+            "/internal/v1/retention/archive/manifest/{tenant_id}/{batch_id}/publish",
+            post(crate::retention_api::publish_manifest),
+        )
+        // ADR-ALERT-001：告警工程化 + SIEM 出口
+        .route(
+            "/internal/v1/alerts/rules/{tenant_id}",
+            get(crate::alerting_api::list_rules),
+        )
+        .route("/internal/v1/alerts/rules", post(crate::alerting_api::save_rule))
+        .route(
+            "/internal/v1/alerts/channels/{tenant_id}",
+            get(crate::alerting_api::list_channels),
+        )
+        .route(
+            "/internal/v1/alerts/channels",
+            post(crate::alerting_api::save_channel),
+        )
+        .route(
+            "/internal/v1/alerts/siem/exports/{tenant_id}",
+            get(crate::alerting_api::list_siem_exports),
+        )
+        .route(
+            "/internal/v1/alerts/siem/exports/{tenant_id}/{siem_event_id}/publish",
+            post(crate::alerting_api::publish_siem_export),
+        )
+        // ADR-P1-001：脱敏规则 + 多目的地投递
+        .route(
+            "/internal/v1/redaction/rules/{tenant_id}",
+            get(crate::redaction_api::list_rules),
+        )
+        .route(
+            "/internal/v1/redaction/rules",
+            post(crate::redaction_api::save_rule),
+        )
+        .route(
+            "/internal/v1/delivery/destinations/{tenant_id}",
+            get(crate::delivery_api::list_destinations),
+        )
+        .route(
+            "/internal/v1/delivery/destinations",
+            post(crate::delivery_api::save_destination),
+        )
+        .route("/internal/v1/delivery/fanout", post(crate::delivery_api::fanout))
+        .route(
+            "/internal/v1/delivery/outbox/{tenant_id}",
+            get(crate::delivery_api::list_outbox),
+        )
+        .route(
+            "/internal/v1/delivery/outbox/{tenant_id}/{destination_id}/{delivery_id}/publish",
+            post(crate::delivery_api::publish_outbox),
+        )
+        // ADR-WEB-001：治理端点 /api/v1 镜像。
+        // 与 /internal/v1 走同一 internal_auth，由网关注入 X-Internal-Token；
+        // 浏览器只经网关访问 /api/v1，绝不持有内部令牌（安全基线不变）。
+        // ---------------- 留存 / 归档 ----------------
+        .route(
+            "/api/v1/retention/policies",
+            get(crate::retention_api::list_policies).post(crate::retention_api::save_policy),
+        )
+        .route(
+            "/api/v1/retention/policies/{tenant_id}/compliance",
+            get(crate::retention_api::compliance),
+        )
+        .route(
+            "/api/v1/retention/tiers/{tenant_id}",
+            get(crate::retention_api::tier_summary),
+        )
+        .route(
+            "/api/v1/retention/archive/manifest",
+            post(crate::retention_api::generate_manifest),
+        )
+        .route(
+            "/api/v1/retention/archive/manifests/{tenant_id}",
+            get(crate::retention_api::list_manifests),
+        )
+        .route(
+            "/api/v1/retention/archive/manifest/{tenant_id}/{batch_id}/publish",
+            post(crate::retention_api::publish_manifest),
+        )
+        // ---------------- 告警规则 / 通道 / SIEM ----------------
+        .route(
+            "/api/v1/alerts/rules/{tenant_id}",
+            get(crate::alerting_api::list_rules),
+        )
+        .route("/api/v1/alerts/rules", post(crate::alerting_api::save_rule))
+        .route(
+            "/api/v1/alerts/channels/{tenant_id}",
+            get(crate::alerting_api::list_channels),
+        )
+        .route("/api/v1/alerts/channels", post(crate::alerting_api::save_channel))
+        .route(
+            "/api/v1/alerts/siem/exports/{tenant_id}",
+            get(crate::alerting_api::list_siem_exports),
+        )
+        .route(
+            "/api/v1/alerts/siem/exports/{tenant_id}/{siem_event_id}/publish",
+            post(crate::alerting_api::publish_siem_export),
+        )
+        // ---------------- 脱敏 / 多目的地投递 ----------------
+        .route(
+            "/api/v1/redaction/rules/{tenant_id}",
+            get(crate::redaction_api::list_rules),
+        )
+        .route("/api/v1/redaction/rules", post(crate::redaction_api::save_rule))
+        .route(
+            "/api/v1/delivery/destinations/{tenant_id}",
+            get(crate::delivery_api::list_destinations),
+        )
+        .route(
+            "/api/v1/delivery/destinations",
+            post(crate::delivery_api::save_destination),
+        )
+        .route("/api/v1/delivery/fanout", post(crate::delivery_api::fanout))
+        .route(
+            "/api/v1/delivery/outbox/{tenant_id}",
+            get(crate::delivery_api::list_outbox),
+        )
+        .route(
+            "/api/v1/delivery/outbox/{tenant_id}/{destination_id}/{delivery_id}/publish",
+            post(crate::delivery_api::publish_outbox),
         )
         .layer(middleware::from_fn_with_state(state.clone(), internal_auth))
         .layer(middleware::from_fn(request_context_middleware));

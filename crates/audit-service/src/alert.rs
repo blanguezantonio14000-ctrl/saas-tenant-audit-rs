@@ -26,6 +26,8 @@ const VALID_ALERT_TYPES: &[&str] = &[
     "PERMISSION_CHANGED",
     "AUDIT_CONFIG_CHANGED",
     "AUDIT_EXPORTED",
+    // P1-02：审计自身被审计（对标 AWS StopLogging 检测）。
+    "AUDIT_PROTECTION",
 ];
 const VALID_ACTIONS: &[&str] = &["ACK", "RESOLVE", "IGNORE"];
 
@@ -80,6 +82,9 @@ pub fn alert_type_of(event_type: &str) -> Option<&'static str> {
         "security.permission.changed.v1" => Some("PERMISSION_CHANGED"),
         "security.audit_config.changed.v1" => Some("AUDIT_CONFIG_CHANGED"),
         "audit.export.requested.v1" => Some("AUDIT_EXPORTED"),
+        // StopLogging 类：审计配置删除/停用/日志停止，专门防护。
+        "security.audit.stopped.v1" => Some("AUDIT_PROTECTION"),
+        "security.audit.deleted.v1" => Some("AUDIT_PROTECTION"),
         _ => None,
     }
 }
@@ -101,8 +106,18 @@ pub async fn maybe_raise_alert(state: &AppState, env: &EventEnvelope) -> ApiResu
         return Ok(false);
     }
     let alert_id = format!("alt_{}", uuid::Uuid::new_v4().simple());
-    let actor = env.data.get("actorUserId").and_then(|v| v.as_i64());
+    // P1-01：告警 detail 也走脱敏，避免告警泄露原始敏感值。
+    let rules = crate::redaction_api::load_rules(state, tenant_id).await;
+    let redacted_detail = if rules.is_empty() {
+        env.data.clone()
+    } else {
+        tenant_audit_common::redaction::redact_payload(&env.data, &rules)
+    };
+    let actor = redacted_detail.get("actorUserId").and_then(|v| v.as_i64());
     let title = format!("{} (tenant={}, {})", alert_type, tenant_id, env.id);
+    // P1-02：AUDIT_PROTECTION（StopLogging 类）固定 CRITICAL，不可被规则降级（V11 触发器兜底）。
+    let is_protection = alert_type == "AUDIT_PROTECTION";
+    let severity = if is_protection { "CRITICAL" } else { "WARN" };
     sqlx::query(
         "INSERT INTO sta_security_alert \
          (alert_id, tenant_id, alert_type, severity, title, detail, actor_user_id, status) \
@@ -111,13 +126,38 @@ pub async fn maybe_raise_alert(state: &AppState, env: &EventEnvelope) -> ApiResu
     .bind(&alert_id)
     .bind(tenant_id)
     .bind(alert_type)
-    .bind("WARN")
+    .bind(severity)
     .bind(&title)
-    .bind(&env.data)
+    .bind(&redacted_detail)
     .bind(actor)
     .execute(&state.db)
     .await
     .map_err(db_err)?;
+
+    // ADR-ALERT-001：工程化增强（规则评估 + SIEM 标准化出口 + 通知 payload 清单）。
+    // fire-and-forget：失败只记日志，不阻断主告警落库（告警骨架行为不变）。
+    // P1-02：审计防护类初始等级 CRITICAL（规则引擎只能升级，V11 触发器禁止降级）。
+    let alert_event = tenant_audit_common::alerting::AlertEvent {
+        alert_id: alert_id.clone(),
+        tenant_id,
+        alert_type: alert_type.to_owned(),
+        severity: if is_protection {
+            tenant_audit_common::alerting::AlertSeverity::Critical
+        } else {
+            tenant_audit_common::alerting::AlertSeverity::Warn
+        },
+        title: title.clone(),
+        detail: redacted_detail.to_string(),
+        occurred_at: env.time.clone(),
+    };
+    match crate::alerting_api::evaluate_and_emit(state, &alert_event, 1).await {
+        Ok(outcome) => {
+            tracing::debug!(alert_id = %alert_id, outcome = %outcome, "告警工程化增强完成");
+        }
+        Err(e) => {
+            tracing::warn!(alert_id = %alert_id, error = %e, "告警工程化增强失败（主告警已落库）");
+        }
+    }
     Ok(true)
 }
 

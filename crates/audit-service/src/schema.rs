@@ -15,6 +15,20 @@ pub const REQUIRED_TABLES: &[&str] = &[
     // P0-5：安全告警与处置留痕（Flyway V11）
     "sta_security_alert",
     "sta_alert_handle",
+    // V6：审计完整性 / WORM（ADR-WORM-001）
+    "sta_audit_seq",
+    "sta_audit_digest",
+    // V9：留存分层 / 归档投递（ADR-RET-001）
+    "sta_retention_policy",
+    "sta_audit_archive_manifest",
+    // V10：告警工程化 / SIEM 出口（ADR-ALERT-001）
+    "sta_alert_rule",
+    "sta_alert_channel",
+    "sta_siem_export",
+    // V11：脱敏 / 多目的地（ADR-P1-001）
+    "sta_redaction_rule",
+    "sta_delivery_destination",
+    "sta_delivery_outbox",
 ];
 
 /// 连到未执行迁移的库时 fail-fast，给出可操作的错误信息。

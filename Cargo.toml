@@ -30,4 +30,8 @@ jsonwebtoken = "9"
 hmac = "0.12"
 sha2 = "0.10"
 async-trait = "0.1"
+ipnet = "2.12"
+# WORM 签名摘要：确定性 PSS（盐由摘要派生），仅需 rand_core trait，零 OS RNG 依赖
+rsa = { version = "0.9", features = ["std", "pem"] }
+rand_core = { version = "0.6", default-features = false }
 tenant-audit-common = { path = "crates/common" }

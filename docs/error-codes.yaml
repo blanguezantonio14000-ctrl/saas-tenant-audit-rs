@@ -32,3 +32,8 @@ codes:
   - { code: OUTBOX_PUBLISH_FAILED, httpStatus: 500, message: "Outbox publish failed", owner: audit-service }
   - { code: EVENT_SCHEMA_INVALID, httpStatus: 400, message: "Invalid event schema", owner: audit-service }
   - { code: ES_UNAVAILABLE, httpStatus: 503, message: "Search backend unavailable", owner: audit-service }
+  - { code: INTEGRITY_BROKEN, httpStatus: 409, message: "Audit hash chain broken", owner: audit-service }
+  - { code: AUDIT_DIGEST_FAILED, httpStatus: 500, message: "Audit digest sign/verify failed", owner: audit-service }
+  - { code: BOUNDARY_ID_DUPLICATED, httpStatus: 409, message: "Boundary id duplicated", owner: tenant-service }
+  - { code: ORG_INVALID_TREE, httpStatus: 409, message: "Org tree invalid (cycle/broken link)", owner: tenant-service }
+  - { code: ORG_NODE_DUPLICATED, httpStatus: 409, message: "Org node id duplicated", owner: tenant-service }

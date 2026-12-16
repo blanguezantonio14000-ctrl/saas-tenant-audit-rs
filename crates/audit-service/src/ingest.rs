@@ -43,8 +43,16 @@ pub async fn ingest(
 ) -> Result<IngestOutcome, ApiError> {
     env.validate()?;
 
-    let data = &env.data;
     let tenant_id = parse_i64(env.tenantid.as_deref());
+
+    // ADR-P1-001 §2.1：写入前脱敏——原始敏感值不落库（MySQL/ES/哈希链全部基于脱敏结果）。
+    let rules = crate::redaction_api::load_rules(state, tenant_id.unwrap_or(0)).await;
+    let redacted = if rules.is_empty() {
+        std::borrow::Cow::Borrowed(&env.data)
+    } else {
+        std::borrow::Cow::Owned(tenant_audit_common::redaction::redact_payload(&env.data, &rules))
+    };
+    let data = redacted.as_ref();
     let actor_user_id = parse_i64(env.userid.as_deref());
     let actor_type = field(data, "actorType").unwrap_or("USER");
     let action = field(data, "action").unwrap_or(&env.event_type);
@@ -58,12 +66,48 @@ pub async fn ingest(
         .map_err(|e| ApiError::bad_request(format!("time 非法: {}", e)))?;
 
     // 1) MySQL 权威记录，event_id 唯一键保证幂等。
+    // ADR-WORM-001：在同一事务内分配链序号并计算 event_hash（防篡改哈希链）。
+    // 注：现有架构的 ES 副本与消费标记仍在事务外（见 TRANSACTION_BOUNDARY.md），此处只保证
+    // "链序号 + 哈希 + 事件行" 三者原子落库。
+    let canonical = tenant_audit_common::integrity::AuditEventCanonical {
+        event_id: env.id.clone(),
+        tenant_id: tenant_id.map(|v| v.to_string()),
+        actor_user_id: actor_user_id.map(|v| v.to_string()),
+        actor_type: actor_type.to_owned(),
+        event_type: env.event_type.clone(),
+        action: action.to_owned(),
+        resource_type: resource_type.map(str::to_owned),
+        resource_id: resource_id.map(str::to_owned),
+        result: result.to_owned(),
+        occurred_at: crate::ingest::fmt_dt(occurred_at),
+    };
+    let canonical_value = canonical.to_value();
+
+    // 幂等短路：已存在的 event_id 不重复分配序号（避免链断裂）。
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM sta_audit_event WHERE event_id = ? LIMIT 1")
+        .bind(&env.id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|e| ApiError::hidden(codes::SYSTEM_ERROR, StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if exists.is_some() {
+        // 幂等：event_id 已落库，直接返回 DUPLICATE，不重复分配链序号。
+        tracing::debug!(event_id = %env.id, "duplicate event skipped (chain unchanged)");
+        return Ok(IngestOutcome::Duplicate);
+    }
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|e| ApiError::hidden(codes::SYSTEM_ERROR, StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let chain = crate::integrity::assign_chain_fields(&mut tx, &canonical_value).await?;
+
     sqlx::query(
         "INSERT IGNORE INTO sta_audit_event \
          (event_id, tenant_id, actor_user_id, actor_type, event_type, action, \
           resource_type, resource_id, result, reason, request_id, trace_id, \
-          source_ip, before_data, after_data, occurred_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          source_ip, before_data, after_data, occurred_at, seq_no, prev_hash, event_hash) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&env.id)
     .bind(tenant_id)
@@ -81,9 +125,15 @@ pub async fn ingest(
     .bind(data.get("beforeData").cloned())
     .bind(data.get("afterData").cloned())
     .bind(occurred_at)
-    .execute(&state.db)
+    .bind(chain.seq_no)
+    .bind(&chain.prev_hash)
+    .bind(&chain.event_hash)
+    .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::hidden(codes::SYSTEM_ERROR, StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    tx.commit()
+        .await
+        .map_err(|e| ApiError::hidden(codes::SYSTEM_ERROR, StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     // 2) ES 检索副本。失败不丢数据、不写幂等标记，允许重放补写。
     if let Some(es) = &state.es {

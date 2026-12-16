@@ -26,6 +26,10 @@ pub struct Config {
     pub relay_interval_secs: u64,
     pub relay_batch_size: i64,
     pub relay_max_retry: i32,
+    /// ADR-WORM-001：RSA 私钥 PEM（签名摘要用），从 Secret 注入，不落盘。
+    pub audit_signing_key_pem: Option<String>,
+    /// 对应公钥 PEM（供 /integrity/public-key 分发与 sha256 指纹计算）。
+    pub audit_public_key_pem: Option<String>,
 }
 
 impl Config {
@@ -80,6 +84,12 @@ impl Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(5),
+            audit_signing_key_pem: std::env::var("AUDIT_SIGNING_KEY_PEM")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            audit_public_key_pem: std::env::var("AUDIT_PUBLIC_KEY_PEM")
+                .ok()
+                .filter(|s| !s.is_empty()),
         })
     }
 }

@@ -4,11 +4,16 @@
 //! Upstream callers integrate over HTTP and must not write the sta_* tables directly.
 //! 认证只做 JWT 验证，不签发身份令牌（需求文档 §2.3）。
 
+mod abac;
 mod api;
 mod auth;
 mod config;
+mod governance_api;
 mod invalidate;
+mod org_api;
+mod policy_api;
 mod roles;
+mod sla_api;
 mod state;
 
 use config::Config;

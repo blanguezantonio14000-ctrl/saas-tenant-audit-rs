@@ -10,13 +10,18 @@
 //! 便于容器健康检查与独立扩缩容。
 
 mod alert;
+mod alerting_api;
 mod api;
 mod config;
+mod delivery_api;
 mod es;
 mod ingest;
+mod integrity;
 mod publisher;
 mod query;
+mod redaction_api;
 mod relay;
+mod retention_api;
 mod schema;
 mod state;
 

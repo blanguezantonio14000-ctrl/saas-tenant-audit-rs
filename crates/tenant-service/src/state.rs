@@ -25,6 +25,20 @@ const REQUIRED_TABLES: &[&str] = &[
     "sta_role_permission",
     "sta_member_role",
     "sta_auth_revision",
+    // V5：ABAC 策略与标签表
+    "sta_abac_policy",
+    "sta_principal_tag",
+    "sta_resource_tag",
+    // V7：权限边界
+    "sta_permission_boundary",
+    // V8：组织层级与治理
+    "sta_org_node",
+    "sta_account_factory_template",
+    "sta_org_delegation",
+    // V11：权限生效 SLA（ADR-P1-001）
+    "sta_auth_revision_event",
+    "sta_auth_propagation",
+    "sta_auth_sla_policy",
 ];
 
 /// 启动门禁：连到未执行迁移的库时给出明确错误，而不是等到业务 SQL 才失败。

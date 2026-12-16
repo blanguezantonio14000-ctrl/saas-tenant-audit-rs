@@ -42,6 +42,15 @@ async fn bump(db: &MySqlPool) -> anyhow::Result<()> {
     )
     .execute(&mut *tx)
     .await?;
+    // P1-03：记录 bump 时间，供 SLA 延迟统计（幂等：同 revision 仅一条）。
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    sqlx::query(
+        "INSERT IGNORE INTO sta_auth_revision_event (revision, bumped_at_ms) \
+         SELECT revision, ? FROM sta_auth_revision WHERE tenant_id = 0",
+    )
+    .bind(now_ms)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }

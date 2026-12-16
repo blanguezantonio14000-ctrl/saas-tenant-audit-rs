@@ -43,6 +43,9 @@ pub mod codes {
     pub const OUTBOX_PUBLISH_FAILED: &str = "OUTBOX_PUBLISH_FAILED";
     pub const EVENT_SCHEMA_INVALID: &str = "EVENT_SCHEMA_INVALID";
     pub const ES_UNAVAILABLE: &str = "ES_UNAVAILABLE";
+    // 审计完整性 / WORM（ADR-WORM-001）
+    pub const INTEGRITY_BROKEN: &str = "INTEGRITY_BROKEN";
+    pub const AUDIT_DIGEST_FAILED: &str = "AUDIT_DIGEST_FAILED";
 }
 
 /// 可跨 handler 传播的业务错误，最终转成统一响应结构。

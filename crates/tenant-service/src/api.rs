@@ -821,6 +821,63 @@ pub fn router(state: AppState) -> Router {
             "/internal/v1/tenants/{tenant_id}/permissions/matrix",
             get(crate::roles::export_matrix),
         )
+        // ABAC：五要素策略管理
+        .route(
+            "/internal/v1/tenants/{tenant_id}/policies",
+            get(crate::policy_api::list_policies).post(crate::policy_api::save_policy),
+        )
+        .route(
+            "/internal/v1/tenants/{tenant_id}/policies/{policy_id}",
+            axum::routing::delete(crate::policy_api::delete_policy),
+        )
+        .route(
+            "/internal/v1/authorization/abac-check",
+            post(crate::policy_api::abac_check),
+        )
+        // ADR-GOV-001：权限边界 + 治理分析
+        .route(
+            "/internal/v1/tenants/{tenant_id}/boundaries",
+            get(crate::governance_api::list_boundaries).post(crate::governance_api::save_boundary),
+        )
+        .route(
+            "/internal/v1/tenants/{tenant_id}/boundaries/{boundary_id}/deactivate",
+            post(crate::governance_api::deactivate_boundary),
+        )
+        .route(
+            "/internal/v1/tenants/{tenant_id}/governance/analyze",
+            get(crate::governance_api::analyze_governance),
+        )
+        // ADR-P1-001 §2.4：策略可达性分析
+        .route(
+            "/internal/v1/authorization/policies/reachability",
+            get(crate::sla_api::policy_reachability),
+        )
+        // ADR-WEB-001：治理端点 /api/v1 镜像（网关注入 internal token，浏览器不持有）
+        .route(
+            "/api/v1/authorization/policies/reachability",
+            get(crate::sla_api::policy_reachability),
+        )
+        .route(
+            "/api/v1/authorization/propagation/ack",
+            post(crate::sla_api::report_ack),
+        )
+        .route(
+            "/api/v1/authorization/propagation/sla",
+            get(crate::sla_api::sla_status),
+        )
+        // ADR-ORG-001：组织层级与多租户治理
+        .route(
+            "/internal/v1/org/{organization_id}/nodes",
+            get(crate::org_api::list_org_nodes).post(crate::org_api::create_org_node),
+        )
+        .route(
+            "/internal/v1/org/account-factory/{template_id}/create",
+            post(crate::org_api::create_account_from_template),
+        )
+        .route(
+            "/internal/v1/org/delegation/check",
+            post(crate::org_api::check_delegation),
+        )
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
         .layer(middleware::from_fn(request_context_middleware))
         .layer(middleware::from_fn_with_state(
@@ -834,6 +891,15 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/internal/v1/authorization/revision",
             get(crate::invalidate::get_revision),
+        )
+        // ADR-P1-001 §2.3：权限生效 SLA（节点 ACK + 延迟报告）
+        .route(
+            "/internal/v1/authorization/propagation/ack",
+            post(crate::sla_api::report_ack),
+        )
+        .route(
+            "/internal/v1/authorization/propagation/sla",
+            get(crate::sla_api::sla_status),
         )
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -890,6 +956,45 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/tenants/{tenant_id}/permissions/matrix",
             get(crate::roles::export_matrix),
+        )
+        // ABAC：五要素策略管理
+        .route(
+            "/api/v1/tenants/{tenant_id}/policies",
+            get(crate::policy_api::list_policies).post(crate::policy_api::save_policy),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/policies/{policy_id}",
+            axum::routing::delete(crate::policy_api::delete_policy),
+        )
+        .route(
+            "/api/v1/authorization/abac-check",
+            post(crate::policy_api::abac_check),
+        )
+        // ADR-GOV-001：权限边界 + 治理分析
+        .route(
+            "/api/v1/tenants/{tenant_id}/boundaries",
+            get(crate::governance_api::list_boundaries).post(crate::governance_api::save_boundary),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/boundaries/{boundary_id}/deactivate",
+            post(crate::governance_api::deactivate_boundary),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/governance/analyze",
+            get(crate::governance_api::analyze_governance),
+        )
+        // ADR-ORG-001：组织层级与多租户治理
+        .route(
+            "/api/v1/org/{organization_id}/nodes",
+            get(crate::org_api::list_org_nodes).post(crate::org_api::create_org_node),
+        )
+        .route(
+            "/api/v1/org/account-factory/{template_id}/create",
+            post(crate::org_api::create_account_from_template),
+        )
+        .route(
+            "/api/v1/org/delegation/check",
+            post(crate::org_api::check_delegation),
         )
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
         .layer(middleware::from_fn(request_context_middleware))

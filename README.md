@@ -22,6 +22,9 @@
 | 授权上下文 | `POST /internal/v1/authorization/tenant-context` | 由服务端依据成员关系构造上下文，Handler 不接受客户端自报身份 |
 | 权限判定 | `GET /internal/v1/authorization/check`、`GET /permissions/me` | 上游业务只问「这个用户能不能做这件事」 |
 | 缓存失效广播 | `GET /internal/v1/authorization/revision` + 全局 revision 表 | 权限变更后，各业务节点轮询 revision 主动清本地缓存 |
+| **ABAC 策略条件** | 五要素策略（effect/action/resource/principal/condition）+ 主体/资源标签，显式 Deny 优先 | 对标 AWS ABAC / 阿里云 RAM / 腾讯云 CAM，在 RBAC 之上叠加属性条件与显式拒绝 |
+| **权限边界 + 治理分析** | 权限上限（交集语义）+ 过度授权静态分析（7 类 finding） | 对标 AWS Permission Boundary / SCP / Access Analyzer，边界只限制不授予，治理出候选风险清单 |
+| **组织层级治理** | OU 树（邻接表+物化路径+环检测）+ 账号工厂（幂等）+ 委派管理员（scope 子树） | 对标 AWS Organizations+OU / 阿里云资源目录 / 腾讯云 Landing Zone 的数据模型与治理语义 |
 
 **关键约束**：系统内置角色（`is_system=1`）禁止删除和改权限，避免产生「没有管理员的孤儿租户」；跨租户资源一律返回 404，不泄露他租户资源是否存在。
 
@@ -37,6 +40,11 @@
 | 操作日志 / 安全日志 | `/operation/logs`、`/security/logs` | 运维排障与安全事件分开查 |
 | 导出任务 | `POST /audit/exports`、`GET /audit/exports/{id}` | 审计结果导出可追踪（文件生成 Worker 需自行实现） |
 | 安全告警 | `/audit/alerts`、告警处理接口 | 异常行为聚合成告警并流转 |
+| **防篡改 / WORM** | SHA-256 哈希链 + RSA-PSS 签名摘要 + MySQL 只读触发器 | 对标 AWS 日志完整性验证，篡改可检出、摘要可离线验签、DB 层拒绝改删 |
+| **留存分层 / 归档** | 可配置留存策略（90天/2年/12年）+ 冷热分层 + 归档清单外投 | 对标 Azure 分析2年+长期12年、等保≥180天；不物理删审计行，产出幂等清单交部署层外投 |
+| **告警工程 + SIEM 出口** | 静态/动态阈值规则 + 多通道通知 payload + SIEM 标准化清单 | 对标腾讯云 CLS/Sentinel/EventBridge，4 类白名单事件接规则评估与标准化出口（外投由部署层承接） |
+| **写入前脱敏 + 审计防护** | 字段路径规则（掩码/删除/哈希/部分保留）+ StopLogging 类 CRITICAL 防护 | 从 README"靠自觉"升级为代码强制：ingest/告警 detail 写入前脱敏，审计配置停用/删除触发不可降级告警 |
+| **权限生效 SLA + 可达性 + 多目的地** | revision ACK 延迟分位数/达标率 + 不可达策略分析 + 多目的地 fan-out | 对标大厂 SLA 明示/策略治理/多通道投递，把隐性 revision 变成可观测指标 |
 
 ### 1.3 tenant-audit-common：共享契约库
 
@@ -112,6 +120,20 @@ flowchart LR
 5. **审计存储分层**：MySQL 是权威源、ES 是可重建副本、Outbox 保证投递、Kafka 是可选中转；投递失败重试，不可恢复消息进死信并告警。默认不开 Kafka，小团队也能只用 MySQL 跑起来。
 
 6. **双模式挂载**：同一批 handler 同时挂在 `/internal/v1`（服务间）和 `/api/v1`（受信任网关），避免为两种调用方维护两套逻辑。
+
+7. **ABAC 条件引擎下沉为纯函数**（ADR-ABAC-001）：在 RBAC 之上叠加五要素策略（effect/action/resource/principal/condition）与主体/资源标签，显式 Deny 优先、隐式拒绝兜底。条件算子对标 AWS IAM（String/Numeric/Bool/IP-CIDR/Date/Null/集合量词），覆盖阿里云 RAM 五要素与腾讯云 CAM condition 语义。引擎是无 IO 纯函数，逐算子单测；不引入 CEL 重依赖，GCP 的任意表达式能力明确不覆盖（取舍见 `docs/requirements/ADR-ABAC-对标授权模型.md`）。既有 RBAC 行为保持兼容：无策略时判定为 NOT_APPLICABLE，由调用方沿用原 RBAC 结论。
+
+8. **审计防篡改三层防护**（ADR-WORM-001）：哈希链（每条 `event_hash = SHA256(canonical ‖ prev_hash)`，篡改一处后续全断）+ RSA-PSS 确定性签名摘要（私钥签名、公钥离线验签，同一区间签名固定便于对账）+ MySQL `BEFORE UPDATE/DELETE` 触发器（直连 DB 也拒绝改删）。引擎纯函数 14 单测。对标 AWS 日志完整性验证；对象存储级不可变（Azure 400 年 / GCP `--locked`）需部署层配置，已在 ADR 明示边界。
+
+9. **权限边界 + 治理分析**（ADR-GOV-001）：权限边界是「上限」不是授权——Allow 命中后仍须落在所有 applicable 边界内（多边界交集，对齐 AWS），超出返回 `BOUNDARY_EXCEEDED`。复用 ABAC 的通配符与主体匹配，零新语义漂移。治理分析是纯函数静态检查，输出 7 类过度授权 finding（裸通配、字典外权限码、无条件下敏感动作、冲突/冗余策略等）与 0-100 评分。对标 AWS Permission Boundary + Access Analyzer；不做运行时行为学习（需长期遥测，超出底座范围）。
+
+10. **组织层级作为新增覆盖层**（ADR-ORG-001）：在 flat 的 tenant 之上加 OU 树（邻接表 + 物化路径，纯函数环检测/祖先/后代/scope 判定）、账号工厂（模板 + 参数幂等展开成子账号）、委派管理员（scope 子树内授权判定）。现有 flat 数据 org_id 为空即顶层账号，行为完全不变，可逐步迁移。对标 AWS Organizations+OU / 阿里云资源目录 / 腾讯云 Landing Zone 的数据模型与治理语义；真实云资源供给、SCP 继承、跨地域复制不在底座范围。
+
+11. **归档与 WORM 共存的逻辑分层**（ADR-RET-001）：WORM 触发器禁止删除审计行，所以留存做的是"分层标记 + 幂等归档清单 + 外投状态机"，不是物理清理——两者不打架。分层规则纯函数（含自实现 SHA-256，标准向量验证），清单 append-only，复用 outbox 的 PENDING→PUBLISHED→DEAD_LETTER 状态机。对标 Azure 2 年+12 年、等保 ≥180 天；对象存储写入与超期读路由交部署层，底座只产出清单。
+
+12. **告警工程化**（ADR-ALERT-001）：4 类白名单事件告警骨架之上补规则引擎——静态阈值（窗口计数）+ 动态阈值（滑动基线 mean + k×stddev，minBaseline 兜底防误报），命中后 severity 提升并产出 SIEM 标准化事件（SHA-256 + append-only 清单）+ 多通道通知 payload（Webhook/Slack/Email）。对标腾讯云 CLS / Sentinel / EventBridge；规则/阈值/SIEM 标准化纯函数，实际外投由部署层 sink 承接（薄核心，与 kafka relay 默认关闭同 philosophy）。
+
+13. **P1 五项能力补齐**（ADR-P1-001）：① 写入前脱敏——字段路径规则（MASK/DELETE/HASH/PARTIAL）在 ingest 与告警 detail 写入前强制应用，原始敏感值不落库（从"README 靠自觉"到"代码强制"）；② 审计自身被审计——StopLogging 类事件映射 `AUDIT_PROTECTION`，固定 CRITICAL 且 DB 触发器禁止降级；③ 权限生效 SLA——revision bump 记时 + 节点 ACK，纯函数算 p50/p95/p99 与达标率，默认 30s 明示；④ 策略可达性——条件矛盾/Deny 全覆盖/通配吞没三类不可达判定；⑤ 多目的地投递——fan-out 每目的地独立 outbox 状态与重试，一地失败不影响其他。三项核心引擎全为纯函数+单测。
 
 ### ⚠️ 事务边界声明（必读）
 
@@ -192,10 +214,13 @@ cargo run -p audit-service
 
 - 仓库内没有 mTLS 实现，也没有完整 OIDC 认证服务器。
 - 不含登录界面与身份认证服务。
-- 导出任务表已存在，但对象存储文件生成 Worker 未包含。
+- 导出任务表已存在，但对象存储文件生成 Worker 未包含；V9 归档清单同样只产出 PENDING 清单，实际对象存储写入由部署层 worker 承接。
 - Kafka relay / consumer 源码就绪，需 `--features kafka` 启用，默认关闭。
-- Compose 的 SQL 初始化只在 MySQL 数据卷为空时执行。
+- Compose 的 SQL 初始化只在 MySQL 数据卷为空时执行。已有数据的库需手动执行 V5（ABAC）/ V6（WORM）/ V7（权限边界）/ V8（组织层级）/ V9（留存归档）迁移。
+- 归档不物理删除审计行（WORM 约束），在线库随时间增长；实际冷热分离依赖部署层对象存储 + 超期查询路由。
 - 服务间 nonce 去重是进程内实现，多实例部署时如需全局去重请替换为共享存储。
+- 对象存储级 WORM（Azure 不可变 Blob / GCP `--locked`）需部署层配置 retention/legalHold；本仓库只提供哈希链、签名摘要与数据库只读触发器（见 ADR-WORM-001）。
+- 完整性摘要签名需注入 `AUDIT_SIGNING_KEY_PEM` / `AUDIT_PUBLIC_KEY_PEM`（PEM 格式 RSA 密钥，禁止用仓库内 `tests/fixtures` 的测试密钥）。私钥丢失后无法再生成新摘要，但历史摘要仍可用公钥离线验证。
 
 ---
 
