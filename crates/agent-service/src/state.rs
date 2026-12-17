@@ -1,35 +1,59 @@
-//! Agent 服务应用状态：持有内存任务/执行存储与白名单配置。
-//! 生产可将 TaskStore 换为 DB 适配（SRS §9），引擎层无需改动。
+//! Agent 服务应用状态（V1.1）。
+//! V1.0 把决策/仲裁/审批都放在内存 HashMap，导致 L3 审批无法真正放行、
+//! 重启后闭环全丢。V1.1 统一改为 `AgentStore`：默认内存实现，
+//! 生产可通过 `with_store()` 注入 MySQL 实现，引擎层与 Handler 无需分叉。
 
-use agent_runtime::{OfflineStubAdapter, Runtime, RetryPolicy, ToolRegistry, Tool, AgentType};
-use policy_engine::{AgentDecision, Verdict};
-use std::collections::HashMap;
+use agent_runtime::{AgentType, ModelAdapter, OfflineStubAdapter, RetryPolicy, Runtime, Tool, ToolRegistry};
+use agent_store::{AgentStore, InMemoryStore};
+use policy_engine::{ValidationContext, Verdict};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[derive(Clone)]
 pub struct AppState {
     pub runtime: Arc<Mutex<Runtime>>,
+    /// 工具注册表：复评时用真实授权列表重建 ValidationContext。
     pub tools: Arc<ToolRegistry>,
-    pub model: Arc<OfflineStubAdapter>,
+    /// 可插拔模型层：默认离线桩（不伪造结论），接入真实供应商时替换实现即可。
+    pub model: Arc<dyn ModelAdapter>,
     pub internal_token: String,
-    /// 已评估的决策（task_id -> decision），生产应落 sta_agent_decision。
-    pub decisions: Arc<Mutex<HashMap<String, AgentDecision>>>,
-    /// 审批状态（task_id -> bool），生产应落 sta_policy_approval。
-    pub approvals: Arc<Mutex<HashMap<String, bool>>>,
-    /// 策略仲裁结果（task_id -> Verdict）。
-    pub verdicts: Arc<Mutex<HashMap<String, Verdict>>>,
-    /// 当前策略版本。
+    /// 统一持久化入口：内存 / MySQL 由启动时决定。
+    pub store: Arc<dyn AgentStore>,
+    /// 当前策略版本（版本化策略由 traffic-engine::PolicyRegistry 后续承接）。
     pub policy_version: String,
 }
 
 impl AppState {
     pub fn new(internal_token: String) -> Self {
+        Self::with_store(internal_token, Arc::new(InMemoryStore::new()))
+    }
+
+    pub fn with_store(internal_token: String, store: Arc<dyn AgentStore>) -> Self {
         let mut tools = ToolRegistry::new();
         // 最小权限：每个工具只授权给需要的 Agent（§5.2/§10.1）。
-        tools.register(Tool::new("search_log", "{}", &[AgentType::LogAnalyzer, AgentType::Security]));
+        tools.register(Tool::new(
+            "search_log",
+            "{}",
+            &[AgentType::LogAnalyzer, AgentType::Security],
+        ));
         tools.register(Tool::new("query_metric", "{}", &[AgentType::Scheduler]));
-        tools.register(Tool::new("query_audit", "{}", &[AgentType::Security, AgentType::LogAnalyzer]));
+        tools.register(Tool::new(
+            "query_audit",
+            "{}",
+            &[AgentType::Security, AgentType::LogAnalyzer],
+        ));
+        tools.register(Tool::new("generate_report", "{}", &[AgentType::LogAnalyzer]));
+        tools.register(Tool::new("adjust_task_priority", "{}", &[AgentType::Scheduler]));
+        tools.register(Tool::new("adjust_rate_limit", "{}", &[AgentType::Scheduler]));
+        tools.register(Tool::new("lower_concurrency", "{}", &[AgentType::Scheduler]));
+        // 高危工具也需注册，策略引擎按 L3 审批 / L4 禁止 分级处理，
+        // 不靠"未注册"来伪装安全（FR-POL-002/§7）。
+        tools.register(Tool::new("suspend_tenant", "{}", &[AgentType::Security]));
+        tools.register(Tool::new("ban_account", "{}", &[AgentType::Security]));
+        tools.register(Tool::new("modify_permission", "{}", &[AgentType::Security]));
+        tools.register(Tool::new("delete_data", "{}", &[AgentType::Security]));
+        tools.register(Tool::new("modify_audit_policy", "{}", &[AgentType::Security]));
+        tools.register(Tool::new("key_operation", "{}", &[AgentType::Security]));
 
         Self {
             runtime: Arc::new(Mutex::new(Runtime::new(RetryPolicy {
@@ -37,12 +61,42 @@ impl AppState {
                 base_backoff: Duration::from_millis(100),
             }))),
             tools: Arc::new(tools),
-            model: Arc::new(OfflineStubAdapter),
+            model: Arc::new(OfflineStubAdapter) as Arc<dyn ModelAdapter>,
             internal_token,
-            decisions: Arc::new(Mutex::new(HashMap::new())),
-            approvals: Arc::new(Mutex::new(HashMap::new())),
-            verdicts: Arc::new(Mutex::new(HashMap::new())),
+            store,
             policy_version: "v1".to_owned(),
         }
+    }
+
+    /// 替换模型适配器（真实模型接入点 / 测试注入点）。
+    /// 不提供便捷入口是有意的：接入真实模型必须经过显式代码审查与密钥治理。
+    pub fn with_model(mut self, model: Arc<dyn ModelAdapter>) -> Self {
+        self.model = model;
+        self
+    }
+
+    /// 审批通过后用同一上下文复评，返回复评后的 verdict。
+    ///
+    /// 必须由 `policy_engine::evaluate` 重算，不能直接把 verdict 改成 Allow：
+    /// 否则会绕过 L4 黑名单 / 策略版本 / 租户范围 / 降级风险等确定性门禁（FR-POL-004）。
+    pub async fn reevaluate(&self, task_id: &str, approval_granted: bool) -> Option<Verdict> {
+        let decision = self.store.get_decision(task_id).await?;
+        let mut snap = self.store.get_eval_context(task_id).await?;
+        let ctx = ValidationContext {
+            agent_id: snap.agent_id.clone(),
+            agent_allowed_tools: snap.allowed_tools.clone(),
+            requested_tool: snap.requested_tool.clone(),
+            requester_tenant: snap.requester_tenant.or(decision.tenant_id),
+            target_tenant: snap.target_tenant.or(decision.tenant_id),
+            is_platform_scope: snap.is_platform_scope,
+            current_policy_version: self.policy_version.clone(),
+            now_sec: chrono::Utc::now().timestamp(),
+            approval_granted,
+        };
+        let verdict = policy_engine::evaluate(&decision, &ctx);
+        let _ = self.store.overwrite_verdict(task_id, &verdict).await;
+        snap.verdict = agent_store::VerdictSnapshot::from_verdict(&verdict);
+        let _ = self.store.save_eval_context(snap).await;
+        Some(verdict)
     }
 }

@@ -65,6 +65,7 @@ docker ps --format '{{.Names}} {{.Status}}' | grep ai-platform
 
 ## 4. 尚未包含（重要，明示边界）
 
+- **V1.1 闭环能力未移植**：`agent-store` crate、审批复评、动作状态机与 `db/migrations/V14__agent_closed_loop_runtime.sql` 两表未纳入本包。垣衡本仓库 V14 特意跳过 V13 版本号，就是为了与本包 Flyway V13 共存；若后续移植，需新增 `hm_` 版本的两张表并单独适配。
 - **API 层**：今日的 10 个 API 模块（`*_api.rs`）尚未移植。仅有引擎+表，前端调不到功能。API 层需按 HireMind 的 `AppState`/错误码/`ApiEnvelope`/表名逐模块适配，工作量大。
 - **前端 6 个治理页面**：服务器 `/opt/ai-platform/web/console/` 只有构建产物，**未发现前端源码仓库**，无法"移植源码再构建"。需先定位 HireMind 前端源码位置。
 - **Java 网关路由**：治理端点 `/api/v1/...` 需经 Java 网关:8080 转发到 Rust（18091/18092），网关是否放行新路径待确认。

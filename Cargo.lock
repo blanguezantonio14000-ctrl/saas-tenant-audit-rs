@@ -46,6 +46,7 @@ dependencies = [
  "agent-runtime",
  "agent-scheduler",
  "agent-security",
+ "agent-store",
  "anyhow",
  "axum",
  "chrono",
@@ -54,14 +55,31 @@ dependencies = [
  "resource-guard",
  "serde",
  "serde_json",
+ "sqlx",
  "task-executor",
  "telemetry-collector",
  "tenant-audit-common",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "traffic-engine",
  "uuid",
+]
+
+[[package]]
+name = "agent-store"
+version = "0.1.0"
+dependencies = [
+ "agent-runtime",
+ "async-trait",
+ "chrono",
+ "policy-engine",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

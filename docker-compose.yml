@@ -61,5 +61,21 @@ services:
       mysql:
         condition: service_healthy
 
+  agent-service:
+    build:
+      context: .
+      args:
+        SERVICE: agent-service
+    environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in .env}
+      AGENT_SERVICE_ADDR: 0.0.0.0:18093
+      # V1.1：留空则用内存 store（演示）；设置后落 V12/V13 表。
+      AGENT_STORE_DSN: ${AGENT_STORE_DSN:-}
+    ports:
+      - "127.0.0.1:18093:18093"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
 volumes:
   mysql-data:

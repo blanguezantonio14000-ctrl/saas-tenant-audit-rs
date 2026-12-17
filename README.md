@@ -4,7 +4,7 @@
 >
 > GitHub 仓库名保持 `saas-tenant-audit-rs`；备选中文名为「多租户审计基座」。英文说明见 [`README.en.md`](README.en.md)。
 
-两个 Rust 服务，一套共享契约库。不含业务代码、不含前端界面、不绑定任何身份认证厂商。上游应用通过 HTTP 集成，**不直接读写** `sta_*` 表。
+三个 Rust 服务（tenant / audit / agent），一套共享契约库。不含业务代码、不含前端界面、不绑定任何身份认证厂商。上游应用通过 HTTP 集成，**不直接读写** `sta_*` 表。
 
 ---
 
@@ -294,6 +294,19 @@ cargo run -p audit-service
 ## 十点五、更新日志（2026-12-16 ~ 12-17）
 
 ![垣衡 V1.0 今日迭代](docs/diagrams/垣衡_今日迭代宣传图_V1.0.png)
+
+### 2026-12-17 · V1.1 受控闭环补齐（同日二次迭代）
+业务对齐审计发现 V1.0 有三处「接口存在、行为不成立」：审批写了但执行不读、动作查询与回滚是硬编码占位、V12 表零写入方。V1.1 补齐：
+
+- **审批真实放行**：`AppState::reevaluate()` 用持久化的评估上下文重跑策略引擎，L3 审批后 verdict 真正变为 `ALLOW`；不是手工改状态，L4 / 版本 / 租户 / 降级风险门禁全部保留。
+- **动作状态机**：`GET /actions/{id}` 与 `POST /actions/{id}/rollback` 改为真实状态，终态不可回退、重复执行幂等；已取消任务禁止执行。
+- **工具/动作一致性**：新增门禁，防止用只读工具授权提交高危动作。
+- **持久化**：新增 `agent-store` crate（`InMemoryStore` + `MySqlStore`），V12 表终于有写入方；新增 V14 `sta_agent_eval_context` / `sta_agent_action_meta`，支撑重启后复评与恢复。
+- **模型接入点**：`AppState.model` 改为可插拔的 `Arc<dyn ModelAdapter>`，默认离线桩不伪造结论；真实模型接入必须经过显式代码审查，不能靠环境变量打开自动执行。
+
+配置：设置 `AGENT_STORE_DSN=mysql://...` 启用 MySQL 落库；留空为内存模式（仅开发演示）。详见 [`docs/AGENT_SERVICE_API.md`](docs/AGENT_SERVICE_API.md) 与 [ADR-2026-12-17-02](docs/architecture/ADR-2026-12-17-02-Agent闭环持久化与审批复评.md)。
+
+验证：`cargo test --workspace --offline` **254 测试全过 / 0 失败**（较 V1.0 +15）；本次新增与改动的核心文件已按 rustfmt 格式化，未对仓库存量文件做全局重排；HTTP 级集成测试覆盖 L3 未审批拒绝 → 审批放行 → 幂等执行 → 状态查询 → 回滚全链路。
 
 ### 2026-12-17 · V1.0 智能调度与安全治理平台（标签 `v1.0.0`）
 基于 `YuanHeng_Enterprise_SRS_V1.0.md` 完成 5 阶段全部建设，从「审计基座」升级为「智能运维平台」：

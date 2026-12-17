@@ -20,6 +20,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 ARG SERVICE=tenant-service
 COPY --from=builder /src/target/release/${SERVICE} /usr/local/bin/service
-EXPOSE 8081 8082
+EXPOSE 8081 8082 18093
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/service"]

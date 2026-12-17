@@ -4,7 +4,7 @@
 >
 > The repository name stays `saas-tenant-audit-rs`. Alternative Chinese name:「多租户审计基座」. 中文说明见 [`README.md`](README.md).
 
-Two Rust services, one shared contract crate. No business code, no UI, no binding to any identity vendor. Upstream applications integrate over HTTP and **must not** read or write the `sta_*` tables directly.
+Three Rust services (tenant / audit / agent), one shared contract crate. No business code, no UI, no binding to any identity vendor. Upstream applications integrate over HTTP and **must not** read or write the `sta_*` tables directly.
 
 ---
 
@@ -255,6 +255,19 @@ Before contributing, read `SECURITY.md`: never put real credentials, production 
 ## 10.5 Changelog (2026-12-16 ~ 12-17)
 
 ![YuanHeng V1.0 iteration](docs/diagrams/垣衡_今日迭代宣传图_V1.0.png)
+
+### 2026-12-17 · V1.1 Closed-Loop Fixes (same-day follow-up)
+A business-alignment audit found three "endpoint exists, behaviour does not" gaps in V1.0: approvals were written but never read at execution time, action query/rollback were hard-coded placeholders, and the V12 tables had no writer. V1.1 fixes all three:
+
+- **Approvals actually release actions**: `AppState::reevaluate()` rebuilds the `ValidationContext` from a persisted snapshot and re-runs `policy_engine::evaluate`. It is not a manual verdict rewrite, so L4/version/tenant/risk-downgrade guards remain enforced.
+- **Real action state machine**: `GET /actions/{id}` and `POST /actions/{id}/rollback` now return real state, reject illegal transitions, and are idempotent. Cancelled tasks cannot execute.
+- **Tool/action consistency**: a read-only tool can no longer be used to propose a high-risk action.
+- **Persistence**: new `agent-store` crate (`InMemoryStore` + `MySqlStore`, sqlx runtime queries) is the first writer of V12 tables. V14 adds `sta_agent_eval_context` and `sta_agent_action_meta` for re-evaluation and restart recovery.
+- **Pluggable model layer**: `AppState.model` is `Arc<dyn ModelAdapter>`; the offline stub still returns `confident=false` and denies all automatic execution.
+
+Set `AGENT_STORE_DSN=mysql://...` to enable MySQL persistence; leaving it empty keeps the in-memory demo mode. See `docs/AGENT_SERVICE_API.md` and ADR-2026-12-17-02.
+
+Verification: `cargo test --workspace --offline` — **254 passed / 0 failed** (+15 over V1.0). New and modified core files were rustfmt-formatted; no workspace-wide reformat of pre-existing files was applied. HTTP-level integration tests cover the full L3 chain plus negative paths.
 
 ### 2026-12-17 · V1.0 Intelligent Operations Platform (tag `v1.0.0`)
 All 5 phases of `YuanHeng_Enterprise_SRS_V1.0.md` shipped, upgrading the project from an audit base to an intelligent operations platform:

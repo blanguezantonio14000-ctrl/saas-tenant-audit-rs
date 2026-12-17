@@ -30,7 +30,7 @@ impl TaskState {
             Created => matches!(next, Queued | Cancelled),
             Queued => matches!(next, Running | Cancelled),
             Running => matches!(next, Completed | Failed | Cancelled | Queued), // Queued=失败重试
-            Failed => matches!(next, Queued), // 重试：回到队列
+            Failed => matches!(next, Queued),                                   // 重试：回到队列
             Completed | Cancelled => false,
         }
     }
@@ -67,8 +67,21 @@ pub struct AgentTask {
 }
 
 impl AgentTask {
-    pub fn new(id: impl Into<String>, agent_type: AgentType, tenant_id: Option<i64>, idempotency_key: impl Into<String>) -> Self {
-        Self { id: id.into(), agent_type, tenant_id, idempotency_key: idempotency_key.into(), state: TaskState::Created, attempts: 0, created_at: Instant::now() }
+    pub fn new(
+        id: impl Into<String>,
+        agent_type: AgentType,
+        tenant_id: Option<i64>,
+        idempotency_key: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            agent_type,
+            tenant_id,
+            idempotency_key: idempotency_key.into(),
+            state: TaskState::Created,
+            attempts: 0,
+            created_at: Instant::now(),
+        }
     }
 
     fn transition(&mut self, next: TaskState) -> Result<(), String> {
@@ -89,7 +102,10 @@ pub struct RetryPolicy {
 
 impl Default for RetryPolicy {
     fn default() -> Self {
-        Self { max_attempts: 3, base_backoff: Duration::from_millis(100) }
+        Self {
+            max_attempts: 3,
+            base_backoff: Duration::from_millis(100),
+        }
     }
 }
 
@@ -97,7 +113,9 @@ impl RetryPolicy {
     pub fn backoff_for(&self, attempt: u32) -> Duration {
         // 指数退避 2^(attempt-1)，上限 30s，避免长尾。
         let exp = attempt.saturating_sub(1).min(5);
-        self.base_backoff.saturating_mul(1u32 << exp).min(Duration::from_secs(30))
+        self.base_backoff
+            .saturating_mul(1u32 << exp)
+            .min(Duration::from_secs(30))
     }
 }
 
@@ -108,14 +126,18 @@ pub struct IdempotencyStore {
 }
 
 impl IdempotencyStore {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     /// 首次插入返回 true；重复返回 false（重复任务被检测）。
     pub fn insert(&mut self, key: &str) -> bool {
         self.keys.insert(key.to_owned())
     }
 
-    pub fn contains(&self, key: &str) -> bool { self.keys.contains(key) }
+    pub fn contains(&self, key: &str) -> bool {
+        self.keys.contains(key)
+    }
 }
 
 /// 工具定义与权限（§5.3 工具注册 + §10.1 各 Agent 只用授权工具接口）。
@@ -128,7 +150,11 @@ pub struct Tool {
 
 impl Tool {
     pub fn new(name: impl Into<String>, schema: impl Into<String>, allowed: &[AgentType]) -> Self {
-        Self { name: name.into(), input_schema: schema.into(), allowed_agents: allowed.iter().copied().collect() }
+        Self {
+            name: name.into(),
+            input_schema: schema.into(),
+            allowed_agents: allowed.iter().copied().collect(),
+        }
     }
 
     pub fn is_allowed_for(&self, agent: AgentType) -> bool {
@@ -143,15 +169,33 @@ pub struct ToolRegistry {
 }
 
 impl ToolRegistry {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn register(&mut self, tool: Tool) {
         self.tools.insert(tool.name.clone(), tool);
     }
 
+    /// 列出某 Agent 被授权的工具名（V1.1：审批复评需要重建 ValidationContext）。
+    /// 输出排序保证同一策略下复评结果稳定。
+    pub fn allowed_tools_for(&self, agent: AgentType) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .tools
+            .values()
+            .filter(|t| t.is_allowed_for(agent))
+            .map(|t| t.name.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
     /// Agent 只能调用已注册且授权的工具（最小权限）。
     pub fn authorize(&self, agent: AgentType, tool_name: &str) -> Result<&Tool, String> {
-        let tool = self.tools.get(tool_name).ok_or_else(|| format!("未注册工具: {}", tool_name))?;
+        let tool = self
+            .tools
+            .get(tool_name)
+            .ok_or_else(|| format!("未注册工具: {}", tool_name))?;
         if !tool.is_allowed_for(agent) {
             return Err(format!("Agent {:?} 未授权工具 {}", agent, tool_name));
         }
@@ -169,7 +213,7 @@ pub struct ModelOutput {
 }
 
 /// 可插拔模型适配层（用户决策：可插拔 + 离线桩）。
-pub trait ModelAdapter {
+pub trait ModelAdapter: Send + Sync {
     /// 调用模型；必须设置超时，由实现方保证不阻塞核心业务。
     fn infer(&self, prompt: &str) -> Result<ModelOutput, String>;
 }
@@ -199,7 +243,11 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new(retry: RetryPolicy) -> Self {
-        Self { tasks: HashMap::new(), idem: IdempotencyStore::new(), retry }
+        Self {
+            tasks: HashMap::new(),
+            idem: IdempotencyStore::new(),
+            retry,
+        }
     }
 
     /// 创建任务；幂等键重复时拒绝（返回 Err）。
@@ -240,12 +288,18 @@ impl Runtime {
         self.task_mut(id)?.transition(TaskState::Cancelled)
     }
 
-    pub fn get(&self, id: &str) -> Option<&AgentTask> { self.tasks.get(id) }
+    pub fn get(&self, id: &str) -> Option<&AgentTask> {
+        self.tasks.get(id)
+    }
 
-    pub fn retry_policy(&self) -> &RetryPolicy { &self.retry }
+    pub fn retry_policy(&self) -> &RetryPolicy {
+        &self.retry
+    }
 
     fn task_mut(&mut self, id: &str) -> Result<&mut AgentTask, String> {
-        self.tasks.get_mut(id).ok_or_else(|| format!("任务不存在: {}", id))
+        self.tasks
+            .get_mut(id)
+            .ok_or_else(|| format!("任务不存在: {}", id))
     }
 }
 
@@ -259,7 +313,10 @@ mod tests {
 
     #[test]
     fn task_state_machine_transitions() {
-        let mut r = Runtime::new(RetryPolicy { max_attempts: 2, base_backoff: Duration::from_millis(10) });
+        let mut r = Runtime::new(RetryPolicy {
+            max_attempts: 2,
+            base_backoff: Duration::from_millis(10),
+        });
         r.create(task()).unwrap();
         r.queue("t1").unwrap();
         r.start("t1").unwrap();
@@ -279,7 +336,10 @@ mod tests {
 
     #[test]
     fn idempotency_prevents_duplicate_task() {
-        let mut r = Runtime::new(RetryPolicy { max_attempts: 2, base_backoff: Duration::from_millis(10) });
+        let mut r = Runtime::new(RetryPolicy {
+            max_attempts: 2,
+            base_backoff: Duration::from_millis(10),
+        });
         r.create(task()).unwrap();
         let dup = AgentTask::new("t2", AgentType::LogAnalyzer, Some(1), "idem_1");
         assert!(r.create(dup).is_err());
@@ -287,18 +347,28 @@ mod tests {
 
     #[test]
     fn failed_task_retries_then_fails() {
-        let mut r = Runtime::new(RetryPolicy { max_attempts: 2, base_backoff: Duration::from_millis(10) });
-        r.create(task()).unwrap(); r.queue("t1").unwrap(); r.start("t1").unwrap();
+        let mut r = Runtime::new(RetryPolicy {
+            max_attempts: 2,
+            base_backoff: Duration::from_millis(10),
+        });
+        r.create(task()).unwrap();
+        r.queue("t1").unwrap();
+        r.start("t1").unwrap();
         r.fail("t1").unwrap();
         assert_eq!(r.get("t1").unwrap().state, TaskState::Queued); // 第1次失败→重试
-        r.start("t1").unwrap(); r.fail("t1").unwrap();
+        r.start("t1").unwrap();
+        r.fail("t1").unwrap();
         assert_eq!(r.get("t1").unwrap().state, TaskState::Failed); // 第2次失败→终态
     }
 
     #[test]
     fn tool_registry_enforces_least_privilege() {
         let mut reg = ToolRegistry::new();
-        reg.register(Tool::new("search_log", "{}", &[AgentType::LogAnalyzer, AgentType::Security]));
+        reg.register(Tool::new(
+            "search_log",
+            "{}",
+            &[AgentType::LogAnalyzer, AgentType::Security],
+        ));
         assert!(reg.authorize(AgentType::LogAnalyzer, "search_log").is_ok());
         assert!(reg.authorize(AgentType::Scheduler, "search_log").is_err()); // 未授权
         assert!(reg.authorize(AgentType::Security, "unknown").is_err()); // 未注册
@@ -315,7 +385,10 @@ mod tests {
 
     #[test]
     fn backoff_is_bounded() {
-        let p = RetryPolicy { max_attempts: 10, base_backoff: Duration::from_secs(10) };
+        let p = RetryPolicy {
+            max_attempts: 10,
+            base_backoff: Duration::from_secs(10),
+        };
         assert_eq!(p.backoff_for(1), Duration::from_secs(10));
         assert_eq!(p.backoff_for(2), Duration::from_secs(20));
         assert_eq!(p.backoff_for(99), Duration::from_secs(30)); // 上限 30s

@@ -17,6 +17,8 @@ members = [
     "crates/task-executor",
     # Agent 服务（独立进程，符合 SRS §2.3 故障隔离：Agent 不成为核心业务同步依赖）
     "crates/agent-service",
+    # V1.1：Agent 持久化适配层（内存 + MySQL，V12/V13 表唯一写入方）
+    "crates/agent-store",
 ]
 
 [workspace.package]
@@ -60,3 +62,4 @@ agent-log-analyzer = { path = "crates/agent-log-analyzer" }
 agent-security = { path = "crates/agent-security" }
 task-executor = { path = "crates/task-executor" }
 agent-service = { path = "crates/agent-service" }
+agent-store = { path = "crates/agent-store" }

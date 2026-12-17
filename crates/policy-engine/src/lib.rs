@@ -24,8 +24,11 @@ pub enum RiskLevel {
 impl RiskLevel {
     pub fn as_str(&self) -> &'static str {
         match self {
-            RiskLevel::L0 => "L0", RiskLevel::L1 => "L1", RiskLevel::L2 => "L2",
-            RiskLevel::L3 => "L3", RiskLevel::L4 => "L4",
+            RiskLevel::L0 => "L0",
+            RiskLevel::L1 => "L1",
+            RiskLevel::L2 => "L2",
+            RiskLevel::L3 => "L3",
+            RiskLevel::L4 => "L4",
         }
     }
 
@@ -55,6 +58,44 @@ pub enum ActionType {
     DeleteData,
     ModifyAuditPolicy,
     KeyOperation,
+}
+
+impl ActionType {
+    /// 稳定字符串表示（V1.1 内部 API / 落库使用）。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::QueryMetric => "query_metric",
+            Self::SearchLog => "search_log",
+            Self::GenerateReport => "generate_report",
+            Self::AdjustTaskPriority => "adjust_task_priority",
+            Self::AdjustRateLimit => "adjust_rate_limit",
+            Self::LowerConcurrency => "lower_concurrency",
+            Self::SuspendTenant => "suspend_tenant",
+            Self::BanAccount => "ban_account",
+            Self::ModifyPermission => "modify_permission",
+            Self::DeleteData => "delete_data",
+            Self::ModifyAuditPolicy => "modify_audit_policy",
+            Self::KeyOperation => "key_operation",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "query_metric" => Some(Self::QueryMetric),
+            "search_log" => Some(Self::SearchLog),
+            "generate_report" => Some(Self::GenerateReport),
+            "adjust_task_priority" => Some(Self::AdjustTaskPriority),
+            "adjust_rate_limit" => Some(Self::AdjustRateLimit),
+            "lower_concurrency" => Some(Self::LowerConcurrency),
+            "suspend_tenant" => Some(Self::SuspendTenant),
+            "ban_account" => Some(Self::BanAccount),
+            "modify_permission" => Some(Self::ModifyPermission),
+            "delete_data" => Some(Self::DeleteData),
+            "modify_audit_policy" => Some(Self::ModifyAuditPolicy),
+            "key_operation" => Some(Self::KeyOperation),
+            _ => None,
+        }
+    }
 }
 
 /// 动作风险定级（SRS §7 示例映射）。
@@ -130,13 +171,23 @@ pub fn evaluate(decision: &AgentDecision, ctx: &ValidationContext) -> Verdict {
     // 2. 策略版本必须匹配当前有效版本（FR-POL-002/005）。
     if decision.policy_version != ctx.current_policy_version {
         return Verdict::Deny(format!(
-            "策略版本不匹配：决策={} 当前={}", decision.policy_version, ctx.current_policy_version
+            "策略版本不匹配：决策={} 当前={}",
+            decision.policy_version, ctx.current_policy_version
         ));
     }
 
     // 3. 工具白名单（FR-POL-002 / §12 Prompt Injection 缓解）。
     if !ctx.agent_allowed_tools.iter().any(|t| t == &ctx.requested_tool) {
         return Verdict::Deny(format!("Agent 未授权工具: {}", ctx.requested_tool));
+    }
+
+    // 3.5 工具/动作一致性（V1.1）：防止"只读工具授权"被拿去执行高危动作。
+    if ctx.requested_tool != decision.proposed_action.action_type.as_str() {
+        return Verdict::Deny(format!(
+            "请求工具与动作类型不一致: tool={} action={}",
+            ctx.requested_tool,
+            decision.proposed_action.action_type.as_str()
+        ));
     }
 
     // 4. 租户范围（FR-POL-002）：非平台 Agent 不得跨租户。
@@ -148,7 +199,9 @@ pub fn evaluate(decision: &AgentDecision, ctx: &ValidationContext) -> Verdict {
     let actual_risk = risk_of(&decision.proposed_action.action_type);
     if decision.risk_level < actual_risk {
         return Verdict::Deny(format!(
-            "风险等级被低估：声明={} 实际={}", decision.risk_level.as_str(), actual_risk.as_str()
+            "风险等级被低估：声明={} 实际={}",
+            decision.risk_level.as_str(),
+            actual_risk.as_str()
         ));
     }
 
@@ -158,10 +211,10 @@ pub fn evaluate(decision: &AgentDecision, ctx: &ValidationContext) -> Verdict {
             if ctx.now_sec >= exp_sec {
                 return Verdict::Deny("决策已过期".to_owned());
             }
-        } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(exp) {
-            if ctx.now_sec >= dt.timestamp() {
-                return Verdict::Deny("决策已过期".to_owned());
-            }
+        } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(exp)
+            && ctx.now_sec >= dt.timestamp()
+        {
+            return Verdict::Deny("决策已过期".to_owned());
         }
     }
 
@@ -224,7 +277,10 @@ pub fn can_execute(req: &ActionRequest) -> Result<(), String> {
     }
     let risk = risk_of(&req.decision.proposed_action.action_type);
     if risk >= RiskLevel::L2 {
-        let plan = req.rollback.as_ref().ok_or_else(|| "L2+ 动作必须定义回滚计划".to_owned())?;
+        let plan = req
+            .rollback
+            .as_ref()
+            .ok_or_else(|| "L2+ 动作必须定义回滚计划".to_owned())?;
         plan.validate()?;
         if !plan.safely_reversible && risk >= RiskLevel::L3 {
             return Err("不可安全回滚的 L3+ 动作禁止自动执行".to_owned());
@@ -239,13 +295,21 @@ mod tests {
 
     fn decision(action: ActionType, risk: RiskLevel) -> AgentDecision {
         AgentDecision {
-            task_id: "task_1".to_owned(), tenant_id: Some(1),
-            agent_type: "log_analyzer".to_owned(), finding_type: "abnormal_error_rate".to_owned(),
-            risk_level: risk, evidence_refs: vec!["trace_1".to_owned()],
+            task_id: "task_1".to_owned(),
+            tenant_id: Some(1),
+            agent_type: "log_analyzer".to_owned(),
+            finding_type: "abnormal_error_rate".to_owned(),
+            risk_level: risk,
+            evidence_refs: vec!["trace_1".to_owned()],
             summary: "test".to_owned(),
-            proposed_action: ProposedAction { action_type: action, parameters: serde_json::json!({}) },
-            policy_version: "v1".to_owned(), requires_approval: false,
-            expires_at: Some("9999999999".to_owned()), confident: true,
+            proposed_action: ProposedAction {
+                action_type: action,
+                parameters: serde_json::json!({}),
+            },
+            policy_version: "v1".to_owned(),
+            requires_approval: false,
+            expires_at: Some("9999999999".to_owned()),
+            confident: true,
         }
     }
 
@@ -254,15 +318,30 @@ mod tests {
             agent_id: "agent_1".to_owned(),
             agent_allowed_tools: vec!["search_log".to_owned(), "query_metric".to_owned()],
             requested_tool: "search_log".to_owned(),
-            requester_tenant: Some(1), target_tenant: Some(1),
-            is_platform_scope: false, current_policy_version: "v1".to_owned(),
-            now_sec: 1000, approval_granted: false,
+            requester_tenant: Some(1),
+            target_tenant: Some(1),
+            is_platform_scope: false,
+            current_policy_version: "v1".to_owned(),
+            now_sec: 1000,
+            approval_granted: false,
         }
+    }
+
+    /// V1.1：默认上下文的 requestedTool 必须与被测动作一致，
+    /// 否则会先被"工具/动作一致性"门禁拒绝，测不到目标分支。
+    fn ctx_for(action: ActionType) -> ValidationContext {
+        let mut c = ctx();
+        c.requested_tool = action.as_str().to_owned();
+        c.agent_allowed_tools.push(action.as_str().to_owned());
+        c
     }
 
     #[test]
     fn l0_query_auto_allowed() {
-        assert_eq!(evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &ctx()), Verdict::Allow);
+        assert_eq!(
+            evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &ctx()),
+            Verdict::Allow
+        );
     }
 
     #[test]
@@ -276,28 +355,50 @@ mod tests {
     fn unauthorized_tool_denied() {
         let mut c = ctx();
         c.requested_tool = "delete_data".to_owned();
-        assert!(matches!(evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &c), Verdict::Deny(_)));
+        assert!(matches!(
+            evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &c),
+            Verdict::Deny(_)
+        ));
     }
 
     #[test]
     fn cross_tenant_denied() {
         let mut c = ctx();
         c.target_tenant = Some(2);
-        assert!(matches!(evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &c), Verdict::Deny(_)));
+        assert!(matches!(
+            evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &c),
+            Verdict::Deny(_)
+        ));
     }
 
     #[test]
     fn policy_version_mismatch_denied() {
         let mut c = ctx();
         c.current_policy_version = "v2".to_owned();
-        assert!(matches!(evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &c), Verdict::Deny(_)));
+        assert!(matches!(
+            evaluate(&decision(ActionType::SearchLog, RiskLevel::L0), &c),
+            Verdict::Deny(_)
+        ));
+    }
+
+    #[test]
+    fn tool_action_mismatch_denied() {
+        // V1.1：只读工具不能被用来提交高危动作。
+        let mut c = ctx();
+        c.requested_tool = "search_log".to_owned();
+        c.agent_allowed_tools.push("search_log".to_owned());
+        let verdict = evaluate(&decision(ActionType::SuspendTenant, RiskLevel::L3), &c);
+        assert!(matches!(verdict, Verdict::Deny(ref r) if r.contains("不一致")));
     }
 
     #[test]
     fn risk_downgrade_denied() {
         // 声明 L0 但实际是 ModifyPermission(L3)，必须拒绝
         assert!(matches!(
-            evaluate(&decision(ActionType::ModifyPermission, RiskLevel::L0), &ctx()),
+            evaluate(
+                &decision(ActionType::ModifyPermission, RiskLevel::L0),
+                &ctx_for(ActionType::ModifyPermission),
+            ),
             Verdict::Deny(_)
         ));
     }
@@ -305,14 +406,19 @@ mod tests {
     #[test]
     fn l3_requires_approval() {
         let d = decision(ActionType::SuspendTenant, RiskLevel::L3);
-        assert!(matches!(evaluate(&d, &ctx()), Verdict::RequireApproval(_)));
-        let mut c = ctx(); c.approval_granted = true;
+        assert!(matches!(
+            evaluate(&d, &ctx_for(ActionType::SuspendTenant)),
+            Verdict::RequireApproval(_)
+        ));
+        let mut c = ctx_for(ActionType::SuspendTenant);
+        c.approval_granted = true;
         assert_eq!(evaluate(&d, &c), Verdict::Allow);
     }
 
     #[test]
     fn l4_always_denied_for_agent() {
-        let mut c = ctx(); c.approval_granted = true;
+        let mut c = ctx_for(ActionType::DeleteData);
+        c.approval_granted = true;
         assert!(matches!(
             evaluate(&decision(ActionType::DeleteData, RiskLevel::L4), &c),
             Verdict::Deny(_)
@@ -323,20 +429,30 @@ mod tests {
     fn l2_requires_expiry() {
         let mut d = decision(ActionType::AdjustRateLimit, RiskLevel::L2);
         d.expires_at = None;
-        assert!(matches!(evaluate(&d, &ctx()), Verdict::RequireApproval(_)));
+        assert!(matches!(
+            evaluate(&d, &ctx_for(ActionType::AdjustRateLimit)),
+            Verdict::RequireApproval(_)
+        ));
     }
 
     #[test]
     fn expired_decision_denied() {
         let mut d = decision(ActionType::GenerateReport, RiskLevel::L0);
         d.expires_at = Some("500".to_owned());
-        assert!(matches!(evaluate(&d, &ctx()), Verdict::Deny(_)));
+        assert!(matches!(
+            evaluate(&d, &ctx_for(ActionType::GenerateReport)),
+            Verdict::Deny(_)
+        ));
     }
 
     #[test]
     fn execution_gate_requires_rollback_for_l2() {
         let d = decision(ActionType::AdjustRateLimit, RiskLevel::L2);
-        let req = ActionRequest { decision: d, verdict: Verdict::Allow, rollback: None };
+        let req = ActionRequest {
+            decision: d,
+            verdict: Verdict::Allow,
+            rollback: None,
+        };
         assert!(can_execute(&req).is_err());
 
         let plan = RollbackPlan {
@@ -346,7 +462,8 @@ mod tests {
         };
         let req2 = ActionRequest {
             decision: decision(ActionType::AdjustRateLimit, RiskLevel::L2),
-            verdict: Verdict::Allow, rollback: Some(plan),
+            verdict: Verdict::Allow,
+            rollback: Some(plan),
         };
         assert!(can_execute(&req2).is_ok());
     }
@@ -355,7 +472,8 @@ mod tests {
     fn non_allow_verdict_cannot_execute() {
         let req = ActionRequest {
             decision: decision(ActionType::SearchLog, RiskLevel::L0),
-            verdict: Verdict::RequireApproval("x".to_owned()), rollback: None,
+            verdict: Verdict::RequireApproval("x".to_owned()),
+            rollback: None,
         };
         assert!(can_execute(&req).is_err());
     }
