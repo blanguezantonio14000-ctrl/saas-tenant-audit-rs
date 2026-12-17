@@ -74,6 +74,10 @@
 
 ## 二、架构与数据归属
 
+![垣衡 V1.0 架构图](docs/diagrams/垣衡_架构图_V1.0.png)
+
+> 图中「流量治理层 / Agent 调度层 / 策略执行层 / 可观测性」已在 V1.0（2026-12-17）全部实现；早期版本的「规划中」状态已更新。高清源图与可编辑 HTML 见 `docs/diagrams/`。
+
 ```mermaid
 flowchart TB
   C[受信任客户端 / 网关] -->|X-Internal-Token + 签名头| T[tenant-service :8081]
@@ -286,6 +290,31 @@ cargo run -p audit-service
 3. 讨论设计取舍：架构层面的分歧（比如「为什么不放开原始 ES DSL」）欢迎直接开 Discussion，把理由讲透比合代码更有价值。
 
 贡献前请先读 `SECURITY.md`：不要把真实凭据、生产数据、内部网络信息写进 Issue、PR 或示例配置。
+
+## 十点五、更新日志（2026-12-16 ~ 12-17）
+
+![垣衡 V1.0 今日迭代](docs/diagrams/垣衡_今日迭代宣传图_V1.0.png)
+
+### 2026-12-17 · V1.0 智能调度与安全治理平台（标签 `v1.0.0`）
+基于 `YuanHeng_Enterprise_SRS_V1.0.md` 完成 5 阶段全部建设，从「审计基座」升级为「智能运维平台」：
+
+- **可观测性底座**：`telemetry-collector`（敏感值剥离 / Trace·Tenant 关联 / 有界缓冲与丢弃指标）
+- **确定性安全执行**：`traffic-engine`（TokenBucket/GCRA/降级）、`resource-guard`（预算/优先队列/超时）、`data-security`（租户绑定/导出分级/密钥句柄）、`policy-engine`（L0–L4 风险仲裁/审批/回滚）
+- **Agent 智能调度**：`agent-runtime`（状态机/工具白名单/幂等/可插拔 `ModelAdapter`）+ 调度/日志分析/安全治理三个纯函数 Agent
+- **受控自动化闭环**：`task-executor`（只执行已仲裁动作，幂等/验证/回滚）
+- **接入与文档**：`agent-service`（独立进程 :18093，9 个内部 API）、V12 迁移（12 表）、架构 ADR、需求跟踪矩阵、中英文 README、架构图与迭代宣传图
+
+安全铁律：确定性路径不调 LLM；L3 人工审批；L4 禁止 Agent 自主执行；离线模型桩 `confident=false`，接入真实模型前所有自动执行被拒绝。
+
+验证：`cargo test --workspace --offline` **239 测试全过 / 0 失败**，原 153 单测无回归；端到端集成测试覆盖 L0/L3/L4 全流程；负面测试抓到并修复 6 个真实缺陷。
+
+### 2026-12-16 · 企业级审计治理能力补齐（提交 `7a60ca3`）
+- G-1~G-6 对标缺口清零：ABAC 显式 Deny、WORM 防篡改、权限边界+治理分析、组织层级、留存归档、告警工程+SIEM
+- P1-01~05：写入前脱敏、审计防护（StopLogging 类）、权限生效 SLA、策略可达性、多目的地投递
+- 配套前端治理 6 页（独立项目 saas-tenant-audit-web）、V5–V11 迁移；单测从 66 增至 153
+- 同日将能力归一化移植到两个 HireMind 本地目录（`sta_`→`hm_`）
+
+---
 
 ## 十一、许可证
 

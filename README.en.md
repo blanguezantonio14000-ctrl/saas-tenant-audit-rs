@@ -66,6 +66,10 @@ See [`docs/AGENT_SERVICE_API.md`](docs/AGENT_SERVICE_API.md) and the architectur
 
 ## 2. Architecture & data ownership
 
+![YuanHeng V1.0 architecture](docs/diagrams/垣衡_架构图_V1.0.png)
+
+> The "traffic governance / Agent scheduling / policy execution / observability" layers were all implemented in V1.0 (2026-12-17); the earlier "planned" status has been updated.
+
 ```mermaid
 flowchart LR
   C[Trusted client / gateway] -->|X-Internal-Token + signature headers| T[tenant-service :8081]
@@ -247,6 +251,29 @@ We especially want to hear about:
 3. Discuss trade-offs: architecture disagreements (for example, "why not allow raw ES DSL") are better settled in a Discussion with reasons spelled out than in code alone.
 
 Before contributing, read `SECURITY.md`: never put real credentials, production data, or internal network information into Issues, PRs, or sample configuration.
+
+## 10.5 Changelog (2026-12-16 ~ 12-17)
+
+![YuanHeng V1.0 iteration](docs/diagrams/垣衡_今日迭代宣传图_V1.0.png)
+
+### 2026-12-17 · V1.0 Intelligent Operations Platform (tag `v1.0.0`)
+All 5 phases of `YuanHeng_Enterprise_SRS_V1.0.md` shipped, upgrading the project from an audit base to an intelligent operations platform:
+
+- **Observability**: `telemetry-collector` (sensitive-value stripping, Trace/Tenant correlation, bounded buffer with drop metrics)
+- **Deterministic guardrails**: `traffic-engine` (TokenBucket/GCRA/degradation), `resource-guard` (budgets/priority queue/deadlines), `data-security` (tenant binding/export grading/secret handles), `policy-engine` (L0–L4 arbitration/approval/rollback)
+- **Agent layer**: `agent-runtime` (state machine/tool allowlist/idempotency/pluggable `ModelAdapter`) + three pure-function Agents (scheduler, log analyzer, security)
+- **Closed loop**: `task-executor` (executes only policy-approved actions, with idempotency/verification/rollback)
+- **Integration & docs**: `agent-service` (standalone :18093, nine internal APIs), V12 migration (12 tables), architecture ADR, RTM, bilingual README, architecture diagram and iteration poster
+
+Safety rules: deterministic paths never call an LLM; L3 requires approval; L4 is forbidden for agents; the offline model stub returns `confident=false`, so auto-execution is denied until a real model is wired in.
+
+Verification: `cargo test --workspace --offline` — **239 passed / 0 failed**, no regression on the original 153; end-to-end tests cover L0/L3/L4 flows; negative testing caught and fixed 6 real defects.
+
+### 2026-12-16 · Enterprise audit governance capabilities (commit `7a60ca3`)
+- All G-1~G-6 benchmark gaps closed; P1-01~05 added; migrations V5–V11; unit tests grew from 66 to 153.
+- Capabilities were also ported to two local HireMind directories with `sta_` → `hm_` normalization.
+
+---
 
 ## 11. License
 
