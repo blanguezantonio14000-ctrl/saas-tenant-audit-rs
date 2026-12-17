@@ -1,0 +1,28 @@
+[package]
+name = "agent-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tenant-audit-common.workspace = true
+tokio.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+# 内部引擎
+agent-runtime.workspace = true
+policy-engine.workspace = true
+task-executor.workspace = true
+traffic-engine.workspace = true
+resource-guard.workspace = true
+data-security.workspace = true
+telemetry-collector.workspace = true
+agent-scheduler.workspace = true
+agent-log-analyzer.workspace = true
+agent-security.workspace = true

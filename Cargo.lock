@@ -3,6 +3,68 @@
 version = 4
 
 [[package]]
+name = "agent-log-analyzer"
+version = "0.1.0"
+dependencies = [
+ "policy-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "policy-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agent-scheduler"
+version = "0.1.0"
+dependencies = [
+ "policy-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agent-security"
+version = "0.1.0"
+dependencies = [
+ "policy-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agent-service"
+version = "0.1.0"
+dependencies = [
+ "agent-log-analyzer",
+ "agent-runtime",
+ "agent-scheduler",
+ "agent-security",
+ "anyhow",
+ "axum",
+ "chrono",
+ "data-security",
+ "policy-engine",
+ "resource-guard",
+ "serde",
+ "serde_json",
+ "task-executor",
+ "telemetry-collector",
+ "tenant-audit-common",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "traffic-engine",
+ "uuid",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -316,6 +378,14 @@ checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
 dependencies = [
  "generic-array",
  "typenum",
+]
+
+[[package]]
+name = "data-security"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1218,6 +1288,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "policy-engine"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1489,6 +1568,10 @@ dependencies = [
  "web-sys",
  "webpki-roots 1.0.12",
 ]
+
+[[package]]
+name = "resource-guard"
+version = "0.1.0"
 
 [[package]]
 name = "ring"
@@ -2022,12 +2105,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "task-executor"
+version = "0.1.0"
+dependencies = [
+ "policy-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "telemetry-collector"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "tenant-audit-common"
 version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
  "hmac",
+ "ipnet",
+ "rand_core 0.6.4",
+ "rsa",
  "serde",
  "serde_json",
  "sha2",
@@ -2333,6 +2437,10 @@ dependencies = [
  "tracing-log",
  "tracing-serde",
 ]
+
+[[package]]
+name = "traffic-engine"
+version = "0.1.0"
 
 [[package]]
 name = "try-lock"

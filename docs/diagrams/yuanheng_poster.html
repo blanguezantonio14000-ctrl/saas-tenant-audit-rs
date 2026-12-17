@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>垣衡架构海报</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    width:1200px;height:900px;overflow:hidden;
+    font-family:"Microsoft YaHei","Segoe UI",sans-serif;
+    background:
+      radial-gradient(ellipse 70% 55% at 50% 42%, #123a74 0%, #0b2450 45%, #06142f 78%, #040d20 100%);
+    color:#eaf3ff;position:relative;
+  }
+  body::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:
+      radial-gradient(circle at 18% 8%, rgba(0,180,255,.18), transparent 26%),
+      radial-gradient(circle at 84% 12%, rgba(90,80,255,.16), transparent 26%),
+      linear-gradient(180deg, rgba(0,150,255,.08), transparent 30%);
+  }
+  body::after{
+    content:"";position:absolute;left:0;right:0;top:120px;height:1px;pointer-events:none;
+    background:linear-gradient(90deg,transparent,rgba(0,190,255,.55),transparent);
+  }
+  .wrap{position:relative;padding:22px 40px 0;}
+
+  .header{text-align:center;margin-bottom:16px}
+  .title-row{display:flex;align-items:center;justify-content:center;gap:16px}
+  .logo{
+    width:52px;height:52px;position:relative;flex:none;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .logo svg{width:52px;height:52px;filter:drop-shadow(0 0 8px rgba(0,190,255,.6))}
+  .title{font-size:34px;font-weight:800;letter-spacing:.5px;line-height:1.1;
+    text-shadow:0 0 18px rgba(0,170,255,.45)}
+  .title .hl{color:#3fd0ff}
+  .subtitle{margin-top:7px;font-size:15px;color:#8fb8ec;letter-spacing:2px}
+  .subtitle .sep{color:#2f6fb5;margin:0 10px}
+
+  .panel{
+    background:linear-gradient(180deg, rgba(24,74,148,.42), rgba(12,42,92,.42));
+    border:1px solid rgba(60,150,255,.42);border-radius:12px;
+    box-shadow:0 0 18px rgba(0,140,255,.16), inset 0 0 22px rgba(0,120,255,.08);
+  }
+  .sec-label{font-size:17px;font-weight:700;color:#eaf3ff;letter-spacing:.5px}
+  .sec-sub{font-size:12px;color:#7fa9dd;font-weight:400}
+
+  .app-layer{display:flex;align-items:stretch;gap:0;padding:0 4px;height:74px;margin-bottom:16px}
+  .app-item{flex:1;display:flex;align-items:center;justify-content:center;gap:9px;position:relative}
+  .app-item:not(:last-child)::after{
+    content:"";position:absolute;right:0;top:16px;bottom:16px;width:1px;
+    background:linear-gradient(180deg,transparent,rgba(90,160,240,.4),transparent)}
+  .app-item .ico{font-size:24px;filter:drop-shadow(0 0 5px rgba(0,180,255,.5))}
+  .app-item .t{font-size:16px;font-weight:700}
+  .app-item .d{font-size:11px;color:#7fa9dd;margin-top:1px}
+
+  .main{display:grid;grid-template-columns:196px 1fr 196px;gap:14px;margin-bottom:16px}
+
+  .side{padding:14px 12px;display:flex;flex-direction:column}
+  .side-title{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;margin-bottom:4px}
+  .side-title .ico{font-size:20px}
+  .side-sub{font-size:11px;color:#7fa9dd;margin:0 0 12px 0}
+  .chip{
+    background:linear-gradient(180deg, rgba(10,50,110,.75), rgba(8,34,78,.75));
+    border:1px solid rgba(70,150,240,.4);border-radius:9px;
+    padding:11px 8px;text-align:center;font-size:13px;font-weight:600;
+    margin-bottom:10px;box-shadow:inset 0 0 10px rgba(0,120,255,.08);
+  }
+  .opt-box{border:1px dashed rgba(150,110,255,.55);border-radius:12px;padding:12px 11px;
+    background:rgba(40,20,80,.18);height:100%}
+  .opt-title{text-align:center;font-size:15px;font-weight:700;color:#d9b8ff;margin-bottom:2px}
+  .opt-sub{text-align:center;font-size:11px;color:#9c86c9;margin-bottom:10px}
+  .opt-group{margin-bottom:12px}
+  .opt-gh{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#e8d9ff;margin-bottom:5px}
+  .opt-gh .ico{font-size:16px}
+  .opt-li{font-size:11px;color:#c3b0e6;padding-left:4px;line-height:1.7}
+  .opt-li::before{content:"✓ ";color:#7ee0c0}
+
+  .core{padding:14px 16px 16px;box-shadow:0 0 26px rgba(0,170,255,.3), inset 0 0 26px rgba(0,130,255,.1);
+    border-color:rgba(70,180,255,.6)}
+  .core-head{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:3px}
+  .core-head .ico{font-size:30px;filter:drop-shadow(0 0 8px rgba(0,190,255,.7))}
+  .core-title{font-size:23px;font-weight:800;letter-spacing:.3px}
+  .core-title .hl{color:#3fd0ff}
+  .core-sub{text-align:center;font-size:12px;color:#8fb8ec;margin-bottom:12px;letter-spacing:1px}
+  .grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .cell{
+    background:linear-gradient(180deg, rgba(16,58,120,.55), rgba(9,32,74,.6));
+    border:1px solid rgba(70,160,250,.34);border-radius:10px;padding:10px 11px;
+    box-shadow:inset 0 0 12px rgba(0,120,255,.07);min-height:118px;
+  }
+  .cell-h{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+  .cell-h .ico{font-size:18px;filter:drop-shadow(0 0 4px rgba(0,180,255,.5))}
+  .cell-h .t{font-size:14px;font-weight:700}
+  .tag{font-size:9px;padding:1px 6px;border-radius:8px;font-weight:700;margin-left:auto;white-space:nowrap}
+  .tag.done{color:#7ef0c8;background:rgba(20,180,130,.16);border:1px solid rgba(60,220,170,.4)}
+  .tag.plan{color:#ffcf8a;background:rgba(210,140,30,.16);border:1px solid rgba(255,180,80,.4)}
+  .cell ul{list-style:none}
+  .cell li{font-size:11px;color:#bcd6f5;padding-left:1px;line-height:1.75}
+  .cell li::before{content:"✓ ";color:#4de0c0;font-weight:700}
+
+  .adapter{padding:12px 16px;margin-bottom:14px}
+  .adapter-head{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:4px}
+  .adapter-head .ico{font-size:19px}
+  .adapter-title{font-size:16px;font-weight:700}
+  .adapter-sub{text-align:center;font-size:11px;color:#7fa9dd;margin-bottom:10px}
+  .adapters{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .ad{flex:1;text-align:center;padding:8px 4px;position:relative}
+  .ad:not(:last-child)::after{content:"";position:absolute;right:-4px;top:8px;bottom:8px;width:1px;
+    background:linear-gradient(180deg,transparent,rgba(90,160,240,.32),transparent)}
+  .ad .ico{font-size:22px;filter:drop-shadow(0 0 5px rgba(0,180,255,.4))}
+  .ad .n{font-size:13px;font-weight:700;margin-top:2px}
+  .ad .d{font-size:10px;color:#7fa9dd}
+
+  .footer{display:flex;align-items:center;padding:12px 16px}
+  .ft{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:600}
+  .ft:not(:last-child){border-right:1px solid rgba(90,160,240,.28)}
+  .ft .ico{font-size:17px;color:#4fd0ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="header">
+    <div class="title-row">
+      <div class="logo">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M32 3 56 17v30L32 61 8 47V17L32 3Z" stroke="#3fd0ff" stroke-width="2.5" fill="rgba(0,150,255,.12)"/>
+          <path d="M32 3v20M56 17 38 28M56 47 38 36M32 61V41M8 47l18-11M8 17l18 11" stroke="#2fa8e8" stroke-width="1.5"/>
+          <path d="M22 25h20l-4 6H26l-4-6Zm4 8h12l-4 6H30l-4-6Z" fill="#3fd0ff"/>
+        </svg>
+      </div>
+      <div class="title">垣衡 <span class="hl">YuanHeng</span> — Rust 多租户安全治理与智能运维平台</div>
+    </div>
+    <div class="subtitle">租户隔离 <span class="sep">·</span> 安全审计 <span class="sep">·</span> 智能运维 <span class="sep">·</span> 确定性执行</div>
+  </div>
+
+  <div class="panel app-layer">
+    <div class="app-item"><div class="ico">🖥️</div><div><div class="t">应用层</div><div class="d">业务系统</div></div></div>
+    <div class="app-item"><div class="ico">📋</div><div><div class="t">招聘系统</div><div class="d">HireMind 可选</div></div></div>
+    <div class="app-item"><div class="ico">📝</div><div><div class="t">考试系统</div><div class="d">可选</div></div></div>
+    <div class="app-item"><div class="ico">🏢</div><div><div class="t">企业服务</div><div class="d">可选</div></div></div>
+    <div class="app-item"><div class="ico">🔲</div><div><div class="t">其他业务</div><div class="d">可选</div></div></div>
+  </div>
+
+  <div class="main">
+    <div class="panel side">
+      <div class="side-title"><span class="ico">🌐</span>流量接入</div>
+      <div class="side-sub">统一入口 · 多协议</div>
+      <div class="chip">HTTP / HTTPS</div>
+      <div class="chip">gRPC</div>
+      <div class="chip">WebSocket</div>
+      <div class="chip">多租户接入</div>
+    </div>
+
+    <div class="panel core">
+      <div class="core-head">
+        <span class="ico">⚙️</span>
+        <div class="core-title">垣衡 <span class="hl">YuanHeng Runtime</span>（Rust 核心）</div>
+      </div>
+      <div class="core-sub">租户治理 · 安全执行 · Agent 调度 · 审计留痕</div>
+      <div class="grid6">
+        <div class="cell">
+          <div class="cell-h"><span class="ico">🛡️</span><span class="t">租户权限层</span><span class="tag done">已实现</span></div>
+          <ul><li>租户生命周期 / 成员组织</li><li>RBAC / ABAC 策略引擎</li><li>权限边界 / 治理分析</li><li>组织层级 / 委派管理</li></ul>
+        </div>
+        <div class="cell">
+          <div class="cell-h"><span class="ico">🔒</span><span class="t">审计安全层</span><span class="tag done">已实现</span></div>
+          <ul><li>审计事件 / WORM 防篡改</li><li>哈希链 / 签名摘要</li><li>写入脱敏 / 留存归档</li><li>告警工程 / SIEM 出口</li></ul>
+        </div>
+        <div class="cell">
+          <div class="cell-h"><span class="ico">🎚️</span><span class="t">流量治理层</span><span class="tag plan">规划中</span></div>
+          <ul><li>全局 / 租户多维限流</li><li>并发隔离 / 有界队列</li><li>Token Bucket / GCRA</li><li>策略版本 / 灰度回滚</li></ul>
+        </div>
+        <div class="cell">
+          <div class="cell-h"><span class="ico">🧠</span><span class="t">Agent 调度层</span><span class="tag plan">规划中</span></div>
+          <ul><li>Agent Runtime 任务状态机</li><li>调度 / 日志 / 安全 Agent</li><li>工具白名单 / 最小权限</li><li>证据引用 / 决策审计</li></ul>
+        </div>
+        <div class="cell">
+          <div class="cell-h"><span class="ico">⚖️</span><span class="t">策略执行层</span><span class="tag plan">规划中</span></div>
+          <ul><li>Policy Engine 统一仲裁</li><li>风险分级 / 人工审批</li><li>幂等执行 / 结果验证</li><li>失败回滚 / 告警升级</li></ul>
+        </div>
+        <div class="cell">
+          <div class="cell-h"><span class="ico">📊</span><span class="t">可观测性</span><span class="tag plan">规划中</span></div>
+          <ul><li>Prometheus 指标告警</li><li>OpenTelemetry 链路追踪</li><li>审计日志 / 性能分析</li><li>异常告警 / 资源分析</li></ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel side" style="padding:10px">
+      <div class="opt-box">
+        <div class="opt-title">可选组件</div>
+        <div class="opt-sub">按需集成</div>
+        <div class="opt-group">
+          <div class="opt-gh"><span class="ico">☕</span>Java 业务组件</div>
+          <div class="opt-li">脱敏 / 签名服务</div>
+          <div class="opt-li">考试防作弊</div>
+          <div class="opt-li">数据库任务队列</div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-gh"><span class="ico">🟦</span>TypeScript 组件</div>
+          <div class="opt-li">前端工具库</div>
+          <div class="opt-li">应用 / 考试组件</div>
+          <div class="opt-li">业务 SDK</div>
+        </div>
+        <div class="opt-group" style="margin-bottom:0">
+          <div class="opt-gh"><span class="ico">🧩</span>其他扩展组件</div>
+          <div class="opt-li">按需扩展</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel adapter">
+    <div class="adapter-head"><span class="ico">🔌</span><span class="adapter-title">适配层（Adapters）</span></div>
+    <div class="adapter-sub">按需接入外部基础设施，不作为强制依赖</div>
+    <div class="adapters">
+      <div class="ad"><div class="ico">🐘</div><div class="n">MySQL</div><div class="d">租户 / 审计</div></div>
+      <div class="ad"><div class="ico">🔴</div><div class="n">Redis</div><div class="d">缓存 / 限流</div></div>
+      <div class="ad"><div class="ico">📨</div><div class="n">Kafka</div><div class="d">消息 / 事件</div></div>
+      <div class="ad"><div class="ico">🔍</div><div class="n">Elasticsearch</div><div class="d">检索副本</div></div>
+      <div class="ad"><div class="ico">🔥</div><div class="n">Prometheus</div><div class="d">监控</div></div>
+      <div class="ad"><div class="ico">🔗</div><div class="n">OpenTelemetry</div><div class="d">链路追踪</div></div>
+    </div>
+  </div>
+
+  <div class="panel footer">
+    <div class="ft"><span class="ico">⚡</span>高性能低开销</div>
+    <div class="ft"><span class="ico">🛡️</span>内存安全可控</div>
+    <div class="ft"><span class="ico">🧱</span>模块化可扩展</div>
+    <div class="ft"><span class="ico">🔐</span>租户安全隔离</div>
+    <div class="ft"><span class="ico">📜</span>审计完整可回滚</div>
+  </div>
+
+</div>
+</body>
+</html>

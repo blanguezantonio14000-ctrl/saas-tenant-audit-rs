@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>垣衡 YuanHeng · 项目汇报图与最新架构图</title>
+<style>
+  :root{
+    --ink:#0f172a;--sub:#64748b;--line:#e2e8f0;--bg:#f8fafc;--card:#ffffff;
+    --secondary:#f1f5f9;--muted:#eef2f7;--foreground:#0f172a;--muted-fg:#64748b;
+    --viz-series-1:#3b82f6;--viz-series-2:#14b8a6;
+    --font-sans:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    --border-radius-lg:14px;--border-radius-md:8px;
+  }
+  .c-blue{--node-bg:#eff6ff;--node-border:#3b82f6;--node-text:#1e40af;--node-text-sub:#3b82f6}
+  .c-teal{--node-bg:#f0fdfa;--node-border:#14b8a6;--node-text:#0f766e;--node-text-sub:#0d9488}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--bg);line-height:1.6}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 60px}
+  h1{font-size:22px;margin:0 0 6px;font-weight:600}
+  .lead{color:var(--sub);font-size:14px;margin:0 0 18px}
+  .note{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 16px;font-size:13px;margin:0 0 20px;color:#78350f}
+  .note b{color:#92400e}
+  .tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+  .tab{padding:9px 18px;border:1px solid var(--line);background:var(--card);border-radius:9px;cursor:pointer;font-size:14px;color:var(--sub)}
+  .tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .panel{display:none}
+  .panel.on{display:block}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--border-radius-lg);padding:18px 20px}
+  .legend{display:flex;gap:20px;flex-wrap:wrap;font-size:13px;margin:4px 0 14px;color:var(--sub)}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .d-blue{background:#eff6ff;border:1px solid #3b82f6}
+  .d-teal{background:#f0fdfa;border:1px solid #14b8a6}
+  .d-gray{background:#f1f5f9;border:1px solid #94a3b8}
+  .src{margin-top:16px}
+  .src summary{cursor:pointer;font-size:13px;color:var(--sub)}
+  pre{background:#0f172a;color:#e2e8f0;padding:16px;border-radius:10px;overflow:auto;font-size:12px;line-height:1.5;max-height:420px}
+  .btn{font-size:12px;padding:5px 12px;border:1px solid var(--line);background:var(--card);border-radius:7px;cursor:pointer;color:var(--sub);margin-left:8px}
+  .foot{font-size:12px;color:var(--sub);margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
+  svg{display:block;margin:0 auto;max-width:100%;height:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>垣衡 YuanHeng · 项目汇报图与最新架构图</h1>
+  <p class="lead">Rust 多租户安全治理与智能运维调度平台 · 基于仓库源码实证 + 《YuanHeng_Enterprise_SRS_V1.0》</p>
+  <div class="note">
+    <b>现状与规划边界：</b>仓库当前只有 3 个 crate（common / tenant-service / audit-service），已落地 ABAC、WORM、权限边界、组织层级、留存归档、告警 SIEM、脱敏等能力（迁移 V1–V11，153 单测全绿）。SRS V1.0 中的 Agent Runtime、三个 Agent、Policy Engine、四类确定性执行引擎与可观测性均为<b>规划新增，源码中尚不存在</b>。图中蓝色＝现有已实现，青色＝规划新增，灰色＝基础设施。
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" id="t-report">项目汇报图</button>
+    <button class="tab" id="t-arch">最新架构图</button>
+  </div>
+
+  <div class="panel on" id="p-report">
+    <div class="card">
+      <div class="legend">
+        <span><i class="dot d-blue"></i>现状底座 · 源码已实现</span>
+        <span><i class="dot d-teal"></i>新版增强 · SRS 规划</span>
+      </div>
+      <div style="font-size:13px;color:var(--sub);text-align:center;margin:2px 0 10px">以 Rust 确定性执行为底座，以 Agent 做分析诊断，用策略引擎约束智能体，形成可审计、可验证、可回滚的自动化运维闭环。</div>
+      <svg role="img" width="100%" viewBox="0 0 880 430" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font-sans)">
+        <defs><marker id="ahR" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#64748b"/></marker></defs>
+        <g text-anchor="middle">
+          <rect x="250" y="14" width="380" height="46" rx="10" fill="#1e3a8a" stroke="#60a5fa" stroke-width="0.5"/>
+          <text x="440" y="35" font-size="14" font-weight="600" fill="#fff">垣衡 YuanHeng</text>
+          <text x="440" y="52" font-size="11" fill="#dbeafe">Rust 多租户安全治理与智能运维调度平台</text>
+          <line x1="440" y1="60" x2="440" y2="78" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ahR)"/>
+          <line x1="300" y1="78" x2="580" y2="78" stroke="#cbd5e1" stroke-width="1"/>
+          <line x1="300" y1="78" x2="300" y2="88" stroke="#94a3b8" stroke-width="1" marker-end="url(#ahR)"/>
+          <line x1="580" y1="78" x2="580" y2="88" stroke="#94a3b8" stroke-width="1" marker-end="url(#ahR)"/>
+
+          <g class="c-blue">
+            <rect x="30" y="90" width="540" height="150" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="0.5"/>
+            <text x="300" y="112" font-size="13" font-weight="600" fill="#1e40af">现状底座 · 源码已实现（V1–V11 / 153 单测全绿）</text>
+            <rect x="48" y="124" width="150" height="98" rx="9" fill="#fff" stroke="#93c5fd" stroke-width="0.5"/>
+            <text x="123" y="150" font-size="12" font-weight="600" fill="#1e40af">3 个服务</text>
+            <text x="123" y="172" font-size="11" fill="#3b82f6">tenant / audit</text>
+            <text x="123" y="190" font-size="11" fill="#3b82f6">/ common</text>
+            <text x="123" y="210" font-size="11" fill="#64748b">共享契约 crate</text>
+            <rect x="210" y="124" width="220" height="98" rx="9" fill="#fff" stroke="#93c5fd" stroke-width="0.5"/>
+            <text x="320" y="150" font-size="12" font-weight="600" fill="#1e40af">13 类引擎</text>
+            <text x="320" y="172" font-size="11" fill="#3b82f6">ABAC · 权限边界 · 组织层级</text>
+            <text x="320" y="190" font-size="11" fill="#3b82f6">WORM · 留存 · 告警 SIEM</text>
+            <text x="320" y="208" font-size="11" fill="#3b82f6">脱敏 · SLA · 可达性 · 多目的地</text>
+            <text x="320" y="215" font-size="11" fill="#3b82f6"></text>
+            <rect x="442" y="124" width="112" height="98" rx="9" fill="#fff" stroke="#93c5fd" stroke-width="0.5"/>
+            <text x="498" y="150" font-size="12" font-weight="600" fill="#1e40af">数据层</text>
+            <text x="498" y="172" font-size="11" fill="#3b82f6">MySQL 权威源</text>
+            <text x="498" y="190" font-size="11" fill="#3b82f6">可选 ES 副本</text>
+            <text x="498" y="208" font-size="11" fill="#3b82f6">Kafka</text>
+          </g>
+
+          <g class="c-teal">
+            <rect x="592" y="90" width="258" height="150" rx="12" fill="#f0fdfa" stroke="#14b8a6" stroke-width="0.5"/>
+            <text x="721" y="112" font-size="13" font-weight="600" fill="#0f766e">新版增强 · SRS V1.0 规划</text>
+            <text x="608" y="136" font-size="11" fill="#0d9488" text-anchor="start">· Agent Runtime + 三个专业 Agent</text>
+            <text x="608" y="157" font-size="11" fill="#0d9488" text-anchor="start">· Policy Engine + 审批 + 回滚</text>
+            <text x="608" y="178" font-size="11" fill="#0d9488" text-anchor="start">· 4 确定性执行引擎</text>
+            <text x="608" y="199" font-size="11" fill="#0d9488" text-anchor="start">· Prometheus + OpenTelemetry</text>
+            <text x="608" y="220" font-size="11" fill="#0d9488" text-anchor="start">（源码中尚不存在）</text>
+          </g>
+
+          <line x1="440" y1="240" x2="440" y2="258" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ahR)"/>
+          <rect x="30" y="260" width="820" height="52" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="0.5"/>
+          <text x="440" y="282" font-size="12" font-weight="600" fill="#0f172a">价值闭环</text>
+          <text x="440" y="301" font-size="11" fill="#334155">监控发现 → Agent 分析证据 → 策略仲裁 → Rust 确定性执行 → 结果验证 → 审计留痕</text>
+          <line x1="440" y1="312" x2="440" y2="326" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ahR)"/>
+
+          <rect x="30" y="328" width="820" height="92" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="0.5"/>
+          <text x="440" y="349" font-size="12" font-weight="600" fill="#0f172a">五阶段路线图</text>
+          <g font-size="11">
+            <rect x="44" y="360" width="152" height="48" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="0.5"/>
+            <text x="120" y="379" font-size="10" fill="#64748b">阶段一 · P0</text><text x="120" y="397" font-size="11" fill="#0f172a">可观测性底座</text>
+            <rect x="206" y="360" width="152" height="48" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="0.5"/>
+            <text x="282" y="379" font-size="10" fill="#64748b">阶段二 · P0</text><text x="282" y="397" font-size="11" fill="#0f172a">确定性安全执行</text>
+            <rect x="368" y="360" width="152" height="48" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="0.5"/>
+            <text x="444" y="379" font-size="10" fill="#64748b">阶段三 · P1</text><text x="444" y="397" font-size="11" fill="#0f172a">Agent Runtime</text>
+            <rect x="530" y="360" width="152" height="48" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="0.5"/>
+            <text x="606" y="379" font-size="10" fill="#64748b">阶段四 · P1</text><text x="606" y="397" font-size="11" fill="#0f172a">受控自动化闭环</text>
+            <rect x="692" y="360" width="152" height="48" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="0.5"/>
+            <text x="768" y="379" font-size="10" fill="#64748b">阶段五 · P2</text><text x="768" y="397" font-size="11" fill="#0f172a">企业级可靠性</text>
+          </g>
+        </g>
+      </svg>
+      <details class="src"><summary>查看 / 复制 Mermaid 源码<button class="btn" onclick="copySrc('report')">复制</button></summary><pre id="s-report"></pre></details>
+    </div>
+  </div>
+
+  <div class="panel" id="p-arch">
+    <div class="card">
+      <div class="legend">
+        <span><i class="dot d-blue"></i>现有已实现</span>
+        <span><i class="dot d-teal"></i>规划新增</span>
+        <span><i class="dot d-gray"></i>数据 / 基础设施</span>
+      </div>
+      <svg role="img" width="100%" viewBox="0 0 680 592" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font-sans)">
+        <title>垣衡最新技术架构图</title>
+        <desc>五层架构，蓝色为现有已实现，青色为新增规划，灰色为基础设施。</desc>
+        <defs>
+          <marker id="ahA" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#64748b"/></marker>
+        </defs>
+        <style>
+          .t2{font-size:13px;font-weight:600}.s2{font-size:11px}
+          .l2{font-size:12px;fill:#64748b}
+          .n2{fill:#0f172a}.g2{fill:#64748b}
+        </style>
+        <rect x="40" y="44" width="600" height="68" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="l2" x="54" y="60">一、接入与业务层</text>
+        <rect x="52" y="66" width="176" height="38" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="t2 n2" x="140" y="89" text-anchor="middle">企业业务系统 / SaaS</text>
+        <rect x="246" y="66" width="176" height="38" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="t2 n2" x="334" y="89" text-anchor="middle">API Gateway / WAF</text>
+        <rect x="440" y="66" width="176" height="38" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="s2 n2" x="528" y="89" text-anchor="middle">身份认证与可信 TenantContext</text>
+        <line x1="228" y1="85" x2="244" y2="85" stroke="#64748b" stroke-width="1" fill="none" marker-end="url(#ahA)"/>
+        <line x1="422" y1="85" x2="438" y2="85" stroke="#64748b" stroke-width="1" fill="none" marker-end="url(#ahA)"/>
+        <line x1="340" y1="112" x2="340" y2="128" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#ahA)"/>
+
+        <rect x="40" y="130" width="600" height="68" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="l2" x="54" y="146">二、核心服务层（现有 · 源码已实现）</text>
+        <g class="c-blue"><rect x="52" y="152" width="176" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/>
+        <text class="t2" x="140" y="170" text-anchor="middle" fill="var(--node-text)">tenant-service</text>
+        <text class="s2" x="140" y="184" text-anchor="middle" fill="var(--node-text-sub)">租户 · RBAC · ABAC</text></g>
+        <g class="c-blue"><rect x="246" y="152" width="176" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/>
+        <text class="t2" x="334" y="170" text-anchor="middle" fill="var(--node-text)">audit-service</text>
+        <text class="s2" x="334" y="184" text-anchor="middle" fill="var(--node-text-sub)">审计 · WORM · 告警</text></g>
+        <g class="c-blue"><rect x="440" y="152" width="176" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/>
+        <text class="t2" x="528" y="170" text-anchor="middle" fill="var(--node-text)">tenant-audit-common</text>
+        <text class="s2" x="528" y="184" text-anchor="middle" fill="var(--node-text-sub)">上下文 · 事件 · Trace 契约</text></g>
+        <line x1="340" y1="198" x2="340" y2="216" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#ahA)"/>
+
+        <rect x="40" y="216" width="600" height="68" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="l2" x="54" y="232">三、Rust Agent 智能调度层（新增 · 规划）</text>
+        <g class="c-teal"><rect x="52" y="238" width="132" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="t2" x="118" y="263" text-anchor="middle" fill="var(--node-text)">Agent Runtime</text></g>
+        <g class="c-teal"><rect x="200" y="238" width="132" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="t2" x="266" y="263" text-anchor="middle" fill="var(--node-text)">调度与容量 Agent</text></g>
+        <g class="c-teal"><rect x="348" y="238" width="132" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="t2" x="414" y="263" text-anchor="middle" fill="var(--node-text)">日志分析 Agent</text></g>
+        <g class="c-teal"><rect x="496" y="238" width="132" height="38" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="t2" x="562" y="263" text-anchor="middle" fill="var(--node-text)">安全治理 Agent</text></g>
+        <line x1="340" y1="284" x2="340" y2="302" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#ahA)"/>
+
+        <rect x="40" y="302" width="600" height="100" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="l2" x="54" y="318">四、确定性安全执行层（新增 · 规划）</text>
+        <g class="c-teal"><rect x="252" y="324" width="176" height="30" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="t2" x="340" y="343" text-anchor="middle" fill="var(--node-text)">Policy Engine 策略仲裁</text></g>
+        <line x1="340" y1="354" x2="340" y2="359" stroke="#64748b" stroke-width="1" fill="none"/>
+        <line x1="118" y1="359" x2="562" y2="359" stroke="#64748b" stroke-width="1" fill="none"/>
+        <g class="c-teal">
+        <line x1="118" y1="359" x2="118" y2="365" stroke="#64748b" stroke-width="1" fill="none" marker-end="url(#ahA)"/>
+        <rect x="52" y="366" width="132" height="30" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="s2" x="118" y="385" text-anchor="middle" fill="var(--node-text)">流量控制</text>
+        <line x1="266" y1="359" x2="266" y2="365" stroke="#64748b" stroke-width="1" fill="none" marker-end="url(#ahA)"/>
+        <rect x="200" y="366" width="132" height="30" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="s2" x="266" y="385" text-anchor="middle" fill="var(--node-text)">数据安全</text>
+        <line x1="414" y1="359" x2="414" y2="365" stroke="#64748b" stroke-width="1" fill="none" marker-end="url(#ahA)"/>
+        <rect x="348" y="366" width="132" height="30" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="s2" x="414" y="385" text-anchor="middle" fill="var(--node-text)">日志安全</text>
+        <line x1="562" y1="359" x2="562" y2="365" stroke="#64748b" stroke-width="1" fill="none" marker-end="url(#ahA)"/>
+        <rect x="496" y="366" width="132" height="30" rx="8" fill="var(--node-bg)" stroke="var(--node-border)" stroke-width="0.5"/><text class="s2" x="562" y="385" text-anchor="middle" fill="var(--node-text)">资源安全</text>
+        </g>
+        <line x1="340" y1="402" x2="340" y2="420" stroke="#64748b" stroke-width="1.5" fill="none" marker-end="url(#ahA)"/>
+
+        <rect x="40" y="420" width="600" height="102" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text class="l2" x="54" y="436">五、数据与可观测性层</text>
+        <rect x="52" y="444" width="132" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="118" y="463" text-anchor="middle">MySQL 权威数据</text>
+        <rect x="200" y="444" width="132" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="266" y="463" text-anchor="middle">Redis 共享状态</text>
+        <rect x="348" y="444" width="132" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="414" y="463" text-anchor="middle">Kafka / Outbox</text>
+        <rect x="496" y="444" width="132" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="562" y="463" text-anchor="middle">Elasticsearch</text>
+        <rect x="52" y="480" width="176" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="140" y="499" text-anchor="middle">Prometheus 指标告警</text>
+        <rect x="246" y="480" width="176" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="334" y="499" text-anchor="middle">OpenTelemetry 遥测</text>
+        <rect x="440" y="480" width="188" height="30" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="0.5"/><text class="s2 n2" x="534" y="499" text-anchor="middle">对象存储 归档 WORM</text>
+
+        <rect x="40" y="536" width="600" height="36" rx="10" fill="#eef2f7" stroke="#e2e8f0" stroke-width="0.5"/>
+        <text x="340" y="558" text-anchor="middle" class="s2 n2">监控发现 → Agent 分析证据 → 策略仲裁 → 确定性执行 → 结果验证 → 审计留痕</text>
+
+        <circle cx="56" cy="588" r="4" fill="#3b82f6"/><text class="s2 g2" x="66" y="592">现有已实现</text>
+        <circle cx="166" cy="588" r="4" fill="#14b8a6"/><text class="s2 g2" x="176" y="592">规划新增</text>
+        <circle cx="266" cy="588" r="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="0.5"/><text class="s2 g2" x="276" y="592">基础设施</text>
+      </svg>
+      <details class="src"><summary>查看 / 复制 Mermaid 源码<button class="btn" onclick="copySrc('arch')">复制</button></summary><pre id="s-arch"></pre></details>
+    </div>
+  </div>
+
+  <div class="foot">数据来源：saas-tenant-audit-rs 源码扫描（Cargo.toml / crates / db/migrations / docs）+ YuanHeng_Enterprise_SRS_V1.0.md。架构图按 SRS 附录 A 五层重绘，用主干数据流替代参考图的交叉连线。</div>
+</div>
+
+<script>
+const SRC = {
+report: `flowchart TB\n    POS["垣衡 YuanHeng"]\n    POS --> NOW["现状底座 · 源码已实现"]\n    POS --> NEW["新版增强 · SRS V1.0 规划"]\n    NOW --> N1["3 服务: tenant / audit / common"]\n    NOW --> N2["13 类引擎: ABAC/边界/组织/WORM/留存/告警SIEM/脱敏/SLA/可达性/多目的地"]\n    NEW --> P1["Agent Runtime + 三个专业 Agent"]\n    NEW --> P2["Policy Engine + Executor"]`,
+arch: `flowchart TB\n    subgraph L1["一、接入与业务层"]\n      APP["企业业务系统 / SaaS"] --> GW["API Gateway / WAF"] --> ID["身份认证与可信 TenantContext"]\n    end\n    subgraph L2["二、核心服务层（现有基础）"]\n        T["tenant-service"]; A["audit-service"]; C["tenant-audit-common"]\n    end\n    subgraph L3["三、Rust Agent 智能调度层（新增）"]
+        R["Agent Runtime"]; S["调度与容量 Agent"]; L["日志分析 Agent"]; SEC["安全治理 Agent"]
+        R --> S; R --> L; R --> SEC
+    end
+    subgraph L4["四、确定性安全执行层（新增）"]
+        POLICY["Policy Engine"] --> RATE["流量控制"]
+        POLICY --> DATA["数据安全"]
+        POLICY --> LOG["日志安全"]
+        POLICY --> RES["资源安全"]
+    end
+    subgraph L5["五、数据与可观测性层"]
+        MYSQL[("MySQL 权威数据")]; REDIS[("Redis")]; KAFKA[("Kafka/Outbox")]; ES[("Elasticsearch")]
+        PROM["Prometheus"]; OTEL["OpenTelemetry"]; ARCH["对象存储 WORM"]
+    end
+    ID --> T; ID --> A; T --> R; A --> R
+    S --> POLICY; L --> POLICY; SEC --> POLICY
+    T --> MYSQL; A --> MYSQL; RATE -.-> REDIS; A -.-> KAFKA; KAFKA -.-> ES
+    LOG --> ARCH; PROM --> R; OTEL --> R; ES --> L
+    class T,A,C existing
+    class R,S,L,SEC,RATE,DATA,LOG,RES,POLICY added
+    classDef existing fill:#eff6ff,stroke:#3b82f6,color:#1e40af
+    classDef added fill:#f0fdfa,stroke:#14b8a6,color:#0f766e`
+};
+document.getElementById('s-report').textContent = SRC.report;
+document.getElementById('s-arch').textContent = SRC.arch;
+function switchTab(which){
+  document.querySelectorAll('.tab').forEach(function(b){b.classList.remove('on')});
+  document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('on')});
+  document.getElementById('t-'+which).classList.add('on');
+  document.getElementById('p-'+which).classList.add('on');
+}
+document.getElementById('t-report').onclick=function(){switchTab('report')};
+document.getElementById('t-arch').onclick=function(){switchTab('arch')};
+window.copySrc=function(k){
+  navigator.clipboard.writeText(SRC[k]).then(function(){alert('已复制 Mermaid 源码')}).catch(function(){alert('复制失败，请手动选中')});
+};
+</script>
+</body>
+</html>

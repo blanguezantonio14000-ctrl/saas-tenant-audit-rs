@@ -4,6 +4,19 @@ members = [
     "crates/common",
     "crates/tenant-service",
     "crates/audit-service",
+    # 垣衡 V1.0 新增：可观测性 + 确定性执行 + Agent 智能调度层
+    "crates/telemetry-collector",
+    "crates/traffic-engine",
+    "crates/resource-guard",
+    "crates/data-security",
+    "crates/policy-engine",
+    "crates/agent-runtime",
+    "crates/agent-scheduler",
+    "crates/agent-log-analyzer",
+    "crates/agent-security",
+    "crates/task-executor",
+    # Agent 服务（独立进程，符合 SRS §2.3 故障隔离：Agent 不成为核心业务同步依赖）
+    "crates/agent-service",
 ]
 
 [workspace.package]
@@ -35,3 +48,15 @@ ipnet = "2.12"
 rsa = { version = "0.9", features = ["std", "pem"] }
 rand_core = { version = "0.6", default-features = false }
 tenant-audit-common = { path = "crates/common" }
+# 内部新增 crate（V1.0）
+telemetry-collector = { path = "crates/telemetry-collector" }
+traffic-engine = { path = "crates/traffic-engine" }
+resource-guard = { path = "crates/resource-guard" }
+data-security = { path = "crates/data-security" }
+policy-engine = { path = "crates/policy-engine" }
+agent-runtime = { path = "crates/agent-runtime" }
+agent-scheduler = { path = "crates/agent-scheduler" }
+agent-log-analyzer = { path = "crates/agent-log-analyzer" }
+agent-security = { path = "crates/agent-security" }
+task-executor = { path = "crates/task-executor" }
+agent-service = { path = "crates/agent-service" }

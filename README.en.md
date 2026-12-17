@@ -1,4 +1,4 @@
-# YuanHeng · Rust Multi-Tenant & Audit Services
+# YuanHeng · Rust Multi-Tenant Security Governance & Intelligent Operations Platform
 
 > Infrastructure extracted from a recruitment platform and made generic. **Yuan** (垣) stands for the tenant boundary; **Heng** (衡) stands for authorization balance and audit traceability.
 >
@@ -41,6 +41,26 @@ In one sentence: **it fills in the two missing pieces of any multi-tenant SaaS �
 ### 1.3 tenant-audit-common: shared contract crate
 
 A unified `ApiEnvelope` (code / message / data / timestamp / requestId / traceId), error-code registry, `TenantContext`, event envelope, request/trace IDs, nonce replay guard, and cross-tenant boundary helpers. Both services share the same types to **avoid implementation drift**.
+
+### 1.4 V1.0 additions: Agent layer + deterministic guardrails
+
+On top of the tenant/audit base, V1.0 adds two layers. **Core idea: AI analyzes and proposes; deterministic Rust programs enforce safety.**
+
+| Layer | Crate | Capability |
+| --- | --- | --- |
+| Observability | `telemetry-collector` | Sensitive-value stripping, Trace/Tenant correlation, bounded buffer with drop metrics (degrades without blocking business) |
+| Deterministic guardrails | `traffic-engine` | TokenBucket / GCRA rate limiting, concurrency gate, bounded queue, conservative degradation when Redis is down, versioned policy rollback |
+| Deterministic guardrails | `resource-guard` | Separate budgets for memory/pool/model/background tasks, deadlines, cancellation, priority queue, core-request protection under load |
+| Deterministic guardrails | `data-security` | Trusted tenant-context binding, default-deny permissions, export risk grading, secret handles (never on disk) |
+| Deterministic guardrails | `policy-engine` | L0–L4 risk grading, unified arbitration, tool allowlist, cross-tenant check, approval requirement, rollback plan. Safety denies outrank performance suggestions |
+| Agent Runtime | `agent-runtime` | Task state machine, tool registry with least privilege, idempotency keys, timeout/retry/backoff, pluggable `ModelAdapter` (offline stub never fabricates conclusions) |
+| Three Agents | `agent-scheduler` / `agent-log-analyzer` / `agent-security` | Pure-function engines for capacity analysis, log evidence analysis, security risk discovery |
+| Closed loop | `task-executor` | Executes only policy-approved structured actions; idempotency, verification, rollback fully recorded |
+| Service | `agent-service` | Standalone process (:18093), nine internal APIs from SRS §11.1, `X-Internal-Token` auth |
+
+**Safety rules**: deterministic paths (rate limiting / auth / isolation) never call an LLM; agents use least-privilege tool allowlists; L3 requires manual approval; L4 is forbidden for agents even with approval; every decision keeps evidence refs and a policy version. The default offline model stub returns `confident=false`, so all auto-execution requests are DENIED until a real model is wired in.
+
+See [`docs/AGENT_SERVICE_API.md`](docs/AGENT_SERVICE_API.md) and the architecture ADR under [`docs/architecture/`](docs/architecture/).
 
 ---
 
@@ -137,9 +157,17 @@ Services:
 
 - tenant-service: `http://127.0.0.1:8081`
 - audit-service: `http://127.0.0.1:8082`
+- agent-service (V1.0): `http://127.0.0.1:18093` (requires `INTERNAL_SERVICE_TOKEN`)
 - MySQL: `127.0.0.1:3307`
 
-`db/migrations/*.sql` are mounted into MySQL's init directory for first boot. For production, apply them with your migration tool instead.
+`db/migrations/*.sql` (including V12 with 12 Agent/guardrail tables) are mounted into MySQL's init directory for first boot. For production, apply them with your migration tool instead.
+
+Start the Agent service:
+
+```bash
+INTERNAL_SERVICE_TOKEN='change-me-internal-token' cargo run -p agent-service
+# Default offline model stub: every auto-execution request is DENIED (no fabricated conclusions)
+```
 
 ## 6. Local development
 

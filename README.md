@@ -1,4 +1,4 @@
-# 垣衡（YuanHeng）· Rust 多租户与审计双服务
+# 垣衡（YuanHeng）· Rust 多租户安全治理与智能运维平台
 
 > 从招聘平台基础设施层剥离的通用 SaaS 组件。**垣**指租户边界，**衡**指权限制衡与审计留痕。
 >
@@ -50,18 +50,51 @@
 
 统一响应包 `ApiEnvelope`（code / message / data / timestamp / requestId / traceId）、错误码注册表、租户上下文 `TenantContext`、事件 Envelope、请求链 ID、Nonce 防重放、跨租户归属校验工具。两个服务共用同一套类型，**避免两端实现漂移**。
 
+### 1.4 V1.0 新增：Agent 智能调度层 + 确定性安全执行层
+
+在上述租户/审计底座之上，V1.0 增加两大层，**核心理念：AI 负责分析建议，确定性程序负责安全执行**。
+
+| 层 | crate | 能力 |
+| --- | --- | --- |
+| 可观测性 | `telemetry-collector` | 敏感值剥离、Trace/Tenant 关联、有界缓冲与丢弃指标（后端不可用时降级不阻塞业务） |
+| 确定性执行 | `traffic-engine` | TokenBucket / GCRA 限流、并发闸门、有界队列、Redis 不可用保守降级、策略版本回滚 |
+| 确定性执行 | `resource-guard` | 内存/连接池/模型/后台分别预算、任务超时与取消、有界优先队列、高负载保护核心请求 |
+| 确定性执行 | `data-security` | 租户上下文绑定校验、默认拒绝权限、导出风险分级、密钥句柄（不落盘） |
+| 确定性执行 | `policy-engine` | L0–L4 风险分级、统一仲裁、工具白名单、跨租户校验、审批要求、回滚计划。安全拒绝优先于性能建议 |
+| Agent Runtime | `agent-runtime` | 任务状态机、工具注册与最小权限、幂等键、超时/重试/退避、可插拔 `ModelAdapter`（默认离线桩，不伪造结论） |
+| 三个 Agent | `agent-scheduler` / `agent-log-analyzer` / `agent-security` | 容量分析、日志证据分析、安全风险发现的纯函数引擎 |
+| 自动闭环 | `task-executor` | 只执行通过策略仲裁的结构化动作，幂等/验证/回滚全记录 |
+| 服务 | `agent-service` | 独立进程（:18093），SRS §11.1 九个内部 API，`X-Internal-Token` 认证 |
+
+**安全铁律**：确定性路径（限流/鉴权/隔离）不调用 LLM；Agent 工具白名单最小权限；L3 必须人工审批；L4 即使审批也禁止 Agent 自主执行；任何决策保留证据引用与策略版本。默认离线模型桩返回 `confident=false`，接入真实模型前所有自动执行请求都会被拒绝。
+
+详见 [`docs/AGENT_SERVICE_API.md`](docs/AGENT_SERVICE_API.md)、[`docs/architecture/ADR-2026-12-17-01-...md`](docs/architecture/)、需求跟踪矩阵。
+
 ---
 
 ## 二、架构与数据归属
 
 ```mermaid
-flowchart LR
+flowchart TB
   C[受信任客户端 / 网关] -->|X-Internal-Token + 签名头| T[tenant-service :8081]
   C -->|X-Internal-Token + 签名头| A[audit-service :8082]
   T --> M[(MySQL<br/>sta_* 表)]
   A --> M
   A -.可选.-> E[(Elasticsearch<br/>可重建副本)]
   A -.可选 kafka feature.-> K[(Kafka Outbox 中转)]
+
+  subgraph AG["V1.0 智能调度层（独立进程）"]
+    AGENT[agent-service :18093] --> RT[agent-runtime]
+    RT --> S[调度 Agent]
+    RT --> L[日志分析 Agent]
+    RT --> SEC[安全治理 Agent]
+  end
+  S --> PE[policy-engine 统一仲裁]
+  L --> PE
+  SEC --> PE
+  PE --> G[traffic / resource / data guard 确定性执行]
+  T -.指标/审计证据.-> AGENT
+  A -.指标/审计证据.-> AGENT
 ```
 
 | 数据域 | 权威存储 | 说明 |
@@ -159,9 +192,18 @@ make smoke
 
 - 租户服务：`http://127.0.0.1:8081`
 - 审计服务：`http://127.0.0.1:8082`
+- Agent 服务（V1.0）：`http://127.0.0.1:18093`（需设置 `INTERNAL_SERVICE_TOKEN`）
 - MySQL：`127.0.0.1:3307`
 
-`db/migrations/*.sql` 会在 MySQL 首次初始化时自动执行。生产环境请使用自己的迁移工具管理。
+`db/migrations/*.sql`（含 V12 Agent 与护栏 12 表）会在 MySQL 首次初始化时自动执行。生产环境请使用自己的迁移工具管理。
+
+启动 Agent 服务：
+
+```bash
+INTERNAL_SERVICE_TOKEN='change-me-internal-token' \
+cargo run -p agent-service
+# 默认离线模型桩：所有自动执行请求会被 DENY（不伪造结论），符合故障隔离设计
+```
 
 ## 六、本地开发
 

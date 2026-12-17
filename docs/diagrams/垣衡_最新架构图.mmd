@@ -1,0 +1,78 @@
+%% 垣衡 YuanHeng 最新技术架构图（五层）
+%% 数据来源：仓库源码实证 + YuanHeng_Enterprise_SRS_V1.0.md 附录A
+%% 蓝色 = 现有已实现；青色 = 规划新增；灰色 = 基础设施
+%% 相对参考图改进：按 SRS 五层分组，主干箭头替代满屏交叉连线
+flowchart TB
+    subgraph L1["一、接入与业务层"]
+        direction LR
+        APP["企业业务系统 / SaaS"] --> GW["API Gateway / WAF"] --> ID["身份认证与可信 TenantContext"]
+    end
+
+    subgraph L2["二、核心服务层（现有基础 · 源码已实现）"]
+        direction LR
+        T["tenant-service<br/>租户 / RBAC / ABAC"]
+        A["audit-service<br/>审计 / WORM / 告警"]
+        C["tenant-audit-common<br/>上下文 / 事件 / Trace 契约"]
+    end
+
+    subgraph L3["三、Rust Agent 智能调度层（新增 · 规划）"]
+        direction LR
+        R["Agent Runtime<br/>任务状态机 / 工具注册 / 权限 / 超时"]
+        S["调度与容量 Agent"]
+        L["日志分析 Agent"]
+        SEC["安全治理 Agent"]
+        R --> S
+        R --> L
+        R --> SEC
+    end
+
+    subgraph L4["四、确定性安全执行层（新增 · 规划）"]
+        direction TB
+        POLICY["Policy Engine<br/>权限校验 / 风险仲裁 / 审批 / 回滚"]
+        POLICY --> RATE["流量控制<br/>Token Bucket / GCRA"]
+        POLICY --> DATA["数据安全<br/>租户隔离 / 脱敏 / 密钥"]
+        POLICY --> LOG["日志安全<br/>哈希链 / 签名 / WORM"]
+        POLICY --> RES["资源安全<br/>内存预算 / 有界队列"]
+    end
+
+    subgraph L5["五、数据与可观测性层"]
+        direction LR
+        MYSQL[("MySQL<br/>权威数据")]
+        REDIS[("Redis<br/>可选共享状态")]
+        KAFKA[("Kafka / Outbox<br/>可选事件流")]
+        ES[("Elasticsearch<br/>可选检索副本")]
+        PROM["Prometheus<br/>指标与告警"]
+        OTEL["OpenTelemetry<br/>Trace / Metrics / Logs"]
+        ARCH["对象存储<br/>长期归档 / WORM"]
+    end
+
+    ID --> T
+    ID --> A
+    T --- C
+    A --- C
+    T --> R
+    A --> R
+    S --> POLICY
+    L --> POLICY
+    SEC --> POLICY
+    T --> MYSQL
+    A --> MYSQL
+    RATE -.-> REDIS
+    A -.-> KAFKA
+    KAFKA -.-> ES
+    RATE --> PROM
+    RES --> PROM
+    T --> OTEL
+    A --> OTEL
+    POLICY --> OTEL
+    LOG --> ARCH
+    PROM --> R
+    OTEL --> R
+    ES --> L
+
+    classDef existing fill:#eff6ff,stroke:#3b82f6,color:#1e40af
+    classDef added fill:#f0fdfa,stroke:#14b8a6,color:#0f766e
+    classDef data fill:#f8fafc,stroke:#94a3b8,color:#334155
+    class T,A,C existing
+    class R,S,L,SEC,RATE,DATA,LOG,RES,POLICY added
+    class MYSQL,REDIS,KAFKA,ES,PROM,OTEL,ARCH data
