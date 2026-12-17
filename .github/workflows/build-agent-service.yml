@@ -1,0 +1,41 @@
+name: Build agent-service Linux binary
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: agent-service-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.93.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93.0"
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build agent-service
+        run: cargo build --release -p agent-service --locked
+
+      - name: Verify binary
+        run: |
+          file target/release/agent-service
+          test -x target/release/agent-service
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-service-linux
+          path: target/release/agent-service
+          if-no-files-found: error
