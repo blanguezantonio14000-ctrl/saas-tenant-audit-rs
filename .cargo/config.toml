@@ -1,0 +1,15 @@
+# 垣衡 saas-tenant-audit-rs 项目级 Cargo 源配置
+# 国内网络下 crates.io git index 容易卡在 "Updating crates.io index"，
+# 改用 sparse 协议 + 镜像加速；不修改用户全局 ~/.cargo/config.toml。
+
+[registries.crates-io]
+protocol = "sparse"
+
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[net]
+retry = 5
