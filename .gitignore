@@ -82,3 +82,6 @@ target/
 docs/**
 !docs/**/*.sql
 scripts/
+
+# 不推送任何 md 文档（2026-12-19 店长要求）
+*.md
