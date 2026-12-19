@@ -71,8 +71,12 @@ target/
 *.RTF
 *.odt
 *.ODT
-# 注：*.md 不全局忽略——README.md / README.en.md 需保留推送；
-#     其余 .md 由 docs/ 目录规则与 pre-commit 钩子拦截。
+# Windows 下 *.MD 会大小写不敏感匹配 .md，需显式放行 README
+!README.md
+!README.en.md
+!**/README.md
+!**/README.en.md
+# 注：其余 .md 由 docs/ 目录规则与 pre-commit 钩子拦截。
 
 # 目录级拦截：docs/ 与 scripts/ 整体不推送（数据库脚本 .sql 例外）
 docs/**
