@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""提交前仓库约束：只放行数据库脚本 .sql；拦截文档与 WorkBuddy 痕迹。"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+BLOCKED_EXT = {
+    ".md", ".mdx", ".docx", ".doc", ".pdf", ".xlsx", ".xls",
+    ".pptx", ".ppt", ".txt", ".csv", ".rtf", ".odt",
+}
+BLOCKED_KEYWORDS = [
+    "workbuddy", "worbuddy", ".workbuddy", ".ai-memory",
+    "需求文档", "需求说明", "需求规格", "用户需求", "需求跟踪",
+    "srs", "rtm", "评审报告", "调研记录", "原型说明",
+    "分析报告", "差距报告", "对比", "借鉴", "验收报告",
+    "压测报告", "测试用例", "测试报告", "架构审查", "方案",
+]
+ALLOWED_EXT = {".sql"}
+
+
+def staged_paths() -> list[str]:
+    result = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "-z"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.decode("utf-8", "replace"))
+    return [os.fsdecode(part) for part in result.stdout.split(b"\0") if part]
+
+
+def reason_for(path: str) -> str | None:
+    lower = path.lower()
+    if any(token in lower for token in ("workbuddy", "worbuddy", ".workbuddy", ".ai-memory")):
+        return "含 WorkBuddy 痕迹"
+    ext = os.path.splitext(lower)[1]
+    if ext in ALLOWED_EXT:
+        return None
+    if ext in BLOCKED_EXT:
+        return f"文档类型 {ext}；仓库仅允许 .sql 文档"
+    for keyword in BLOCKED_KEYWORDS:
+        if keyword in lower:
+            return f"生成/对比文档关键词 {keyword}"
+    return None
+
+
+def main() -> int:
+    blocked = []
+    for path in staged_paths():
+        reason = reason_for(path)
+        if reason:
+            blocked.append((path, reason))
+    if not blocked:
+        return 0
+    print("提交被拒绝：以下文件不符合仓库文档提交策略", file=sys.stderr)
+    for path, reason in blocked[:50]:
+        print(f"  - {path}: {reason}", file=sys.stderr)
+    if len(blocked) > 50:
+        print(f"  ... 另有 {len(blocked) - 50} 个", file=sys.stderr)
+    print("规则：仅数据库脚本 .sql 可提交；WorkBuddy 痕迹、生成需求文档、对比/分析文档一律不提交。", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:  # noqa: BLE001 - hook must fail closed
+        print(f"pre-commit 检查失败: {exc}", file=sys.stderr)
+        raise SystemExit(1)
