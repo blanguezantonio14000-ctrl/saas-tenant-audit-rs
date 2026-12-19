@@ -1,3 +1,11 @@
+# ============================================================
+# 垣衡仓库提交策略（2026-12-19 修订）
+# 允许推送：数据库脚本 .sql、测试代码、README.md/README.en.md、源码与工程配置
+# 禁止推送：docs/ 文档、scripts/ 脚本、.workbuddy/.ai-memory、生成的需求/对比文档
+# 双保险：本文件 + .githooks/pre-commit（core.hooksPath=.githooks）
+# ============================================================
+
+# 构建与本地环境
 target/
 .env
 .env.local
@@ -5,11 +13,39 @@ target/
 .DS_Store
 .idea/
 .vscode/
+
+# WorkBuddy / AI 工具痕迹——一律不入库
 .workbuddy/
 .ai-memory/
+*workbuddy*
+*WorkBuddy*
+*WORKBUDDY*
+*worbuddy*
 
-# 仓库提交策略：文档类仅放行数据库脚本 .sql
-*.md
+# 生成的需求文档 / 对比文档 / 过程文档（关键词拦截，本地保留）
+*需求文档*
+*需求说明*
+*需求规格*
+*用户需求*
+*需求跟踪*
+*SRS*
+*srs*
+*RTM*
+*rtm*
+*评审报告*
+*调研记录*
+*原型说明*
+*分析报告*
+*差距报告*
+*对比*
+*借鉴*
+*验收报告*
+*压测报告*
+*测试报告*
+*架构审查*
+*方案*
+
+# 文档类型：仅放行数据库脚本 .sql 与 README
 *.MD
 *.mdx
 *.MDX
@@ -35,67 +71,10 @@ target/
 *.RTF
 *.odt
 *.ODT
+# 注：*.md 不全局忽略——README.md / README.en.md 需保留推送；
+#     其余 .md 由 docs/ 目录规则与 pre-commit 钩子拦截。
 
-# WorkBuddy 痕迹与生成/对比文档
-*workbuddy*
-*WorkBuddy*
-*WORKBUDDY*
-*worbuddy*
-*需求文档*
-*需求说明*
-*需求规格*
-*用户需求*
-*需求跟踪*
-*SRS*
-*srs*
-*RTM*
-*rtm*
-*评审报告*
-*调研记录*
-*原型说明*
-*分析报告*
-*差距报告*
-*对比*
-*借鉴*
-*验收报告*
-*压测报告*
-*测试用例*
-*测试报告*
-*架构审查*
-*方案*
-
-# ---- 纯文档不入库（2026-12-19 清理）----
-# 说明：叙述性文档/需求文档不再纳入版本库，仅保留代码与程序必需资源
-# （SKILL.md、prompts、resources、测试样本等仍正常入库）。
-# 文档本地保留，集中备份见工作区外 _docs_removed_backup_20261219/。
-/README.en.md
-/README.md
-/SECURITY.md
-/docs/AGENT_SERVICE_API.md
-/docs/API.md
-/docs/ARCHITECTURE.md
-/docs/TRANSACTION_BOUNDARY.md
-/docs/architecture/ADR-2026-12-17-01-Agent与确定性执行层Crate拆分.md
-/docs/architecture/ADR-2026-12-17-02-Agent闭环持久化与审批复评.md
-/docs/port-to-hiremind/README.md
-/docs/requirements/ADR-ABAC-对标授权模型.md
-/docs/requirements/ADR-P1能力补齐-脱敏审计防护SLA可达性多目的地.md
-/docs/requirements/ADR-WORM-审计防篡改.md
-/docs/requirements/ADR-前端治理端点镜像.md
-/docs/requirements/ADR-告警工程化与SIEM出口.md
-/docs/requirements/ADR-权限边界与治理分析.md
-/docs/requirements/ADR-留存分层与归档投递.md
-/docs/requirements/ADR-组织层级与多租户治理.md
-/docs/requirements/今天更新写入HireMind两目录_移植记录_2026-12-16.md
-/docs/requirements/企业级验收报告_垣衡V1.0_2026-12-17.md
-/docs/requirements/原型说明_垣衡多租户审计基座.md
-/docs/requirements/垣衡到HireMind移植差异评估_2026-12-16.md
-/docs/requirements/对标一线大厂_差距与创新分析.md
-/docs/requirements/对标文档_源码一致性复核报告.md
-/docs/requirements/服务器更新方案_2026-12-16.md
-/docs/requirements/用户需求说明书_垣衡多租户审计基座.md
-/docs/requirements/调研记录_垣衡多租户审计基座.md
-/docs/requirements/需求规格说明书(SRS)_垣衡多租户审计基座.md
-/docs/requirements/需求评审报告_垣衡多租户审计基座.md
-/docs/requirements/需求跟踪矩阵_垣衡V1.0_2026-12-17.md
-/docs/requirements/需求跟踪矩阵_垣衡多租户审计基座.md
+# 目录级拦截：docs/ 与 scripts/ 整体不推送（数据库脚本 .sql 例外）
+docs/**
+!docs/**/*.sql
+scripts/

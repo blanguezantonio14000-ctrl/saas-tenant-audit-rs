@@ -1,28 +1,40 @@
 #!/usr/bin/env python3
-"""提交前仓库约束：只放行数据库脚本 .sql；拦截文档与 WorkBuddy 痕迹。"""
+"""提交前仓库约束（2026-12-19 修订）。
+
+允许推送：数据库脚本 .sql、测试代码、README.md/README.en.md、源码与工程配置。
+禁止推送：docs/ 文档、scripts/ 脚本、.workbuddy/.ai-memory、生成的需求/对比文档。
+
+判定顺序：先拦截明确禁止项（fail-closed），其余默认放行。
+"""
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
 
+# 明确禁止的文档扩展名（.md 单独处理：仅 README 放行）
 BLOCKED_EXT = {
-    ".md", ".mdx", ".docx", ".doc", ".pdf", ".xlsx", ".xls",
+    ".mdx", ".docx", ".doc", ".pdf", ".xlsx", ".xls",
     ".pptx", ".ppt", ".txt", ".csv", ".rtf", ".odt",
 }
+# 生成/对比/过程文档关键词（本地保留，不入库）
 BLOCKED_KEYWORDS = [
-    "workbuddy", "worbuddy", ".workbuddy", ".ai-memory",
     "需求文档", "需求说明", "需求规格", "用户需求", "需求跟踪",
     "srs", "rtm", "评审报告", "调研记录", "原型说明",
     "分析报告", "差距报告", "对比", "借鉴", "验收报告",
-    "压测报告", "测试用例", "测试报告", "架构审查", "方案",
+    "压测报告", "测试报告", "架构审查", "方案",
 ]
-ALLOWED_EXT = {".sql"}
+# 明确允许推送的 README（根目录）
+ALLOWED_READMES = {"readme.md", "readme.en.md"}
+# 明确禁止的目录（路径前缀）
+BLOCKED_DIRS = ("docs/", "scripts/", ".workbuddy/", ".ai-memory/")
 
 
 def staged_paths() -> list[str]:
+    # --diff-filter=ACMR：只检查新增/复制/修改/重命名，排除删除（D）。
+    # 删除已跟踪文档是允许的清理动作，不应被策略拦截。
     result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "-z"],
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -32,18 +44,59 @@ def staged_paths() -> list[str]:
     return [os.fsdecode(part) for part in result.stdout.split(b"\0") if part]
 
 
+def is_test_code(lower: str) -> bool:
+    """测试代码：tests/test 目录或常见测试文件命名；文档扩展名不算测试代码。"""
+    normalized = f"/{lower}"
+    if any(seg in normalized for seg in ("/tests/", "/test/", "/src/test/", "/__tests__/", "/e2e/")):
+        return True
+    name = os.path.basename(lower)
+    return (
+        name.startswith("test_")
+        or "_test." in name
+        or ".test." in name
+        or ".spec." in name
+        or name.endswith(("test.java", "tests.java", "test.rs", "test.py"))
+    )
+
+
 def reason_for(path: str) -> str | None:
-    lower = path.lower()
-    if any(token in lower for token in ("workbuddy", "worbuddy", ".workbuddy", ".ai-memory")):
-        return "含 WorkBuddy 痕迹"
+    lower = path.replace("\\", "/").lower()
+    name = os.path.basename(lower)
     ext = os.path.splitext(lower)[1]
-    if ext in ALLOWED_EXT:
+
+    # 1) WorkBuddy / AI 痕迹：一律拦截
+    if any(token in lower for token in ("workbuddy", "worbuddy", ".ai-memory")):
+        return "含 WorkBuddy/AI 工具痕迹"
+
+    # 2) 明确禁止的目录（docs/ 与 scripts/ 整体不推送）
+    for prefix in BLOCKED_DIRS:
+        if lower.startswith(prefix):
+            if prefix == "docs/" and lower.endswith(".sql"):
+                return None
+            return f"目录 {prefix.rstrip('/')} 不推送"
+
+    # 3) 数据库脚本：放行
+    if ext == ".sql":
         return None
-    if ext in BLOCKED_EXT:
-        return f"文档类型 {ext}；仓库仅允许 .sql 文档"
+
+    # 4) README.md / README.en.md：放行（仅根目录）
+    if name in ALLOWED_READMES and "/" not in lower:
+        return None
+
+    # 5) 测试代码：放行（仅代码扩展名）
+    if is_test_code(lower) and ext not in BLOCKED_EXT and ext != ".md":
+        return None
+
+    # 6) 生成/对比/过程文档关键词：拦截
     for keyword in BLOCKED_KEYWORDS:
         if keyword in lower:
             return f"生成/对比文档关键词 {keyword}"
+
+    # 7) 文档扩展名：拦截（.md 已由 README 白名单处理，其余 .md 在此拦截）
+    if ext in BLOCKED_EXT or ext == ".md":
+        return f"文档类型 {ext or '.md'} 不推送（仅 README 与 .sql 放行）"
+
+    # 8) 其余（源码 .rs/.java/.ts、工程配置 Cargo.toml/Dockerfile/Makefile 等）：放行
     return None
 
 
@@ -55,12 +108,16 @@ def main() -> int:
             blocked.append((path, reason))
     if not blocked:
         return 0
-    print("提交被拒绝：以下文件不符合仓库文档提交策略", file=sys.stderr)
+    print("提交被拒绝：以下文件不符合仓库提交策略", file=sys.stderr)
     for path, reason in blocked[:50]:
         print(f"  - {path}: {reason}", file=sys.stderr)
     if len(blocked) > 50:
         print(f"  ... 另有 {len(blocked) - 50} 个", file=sys.stderr)
-    print("规则：仅数据库脚本 .sql 可提交；WorkBuddy 痕迹、生成需求文档、对比/分析文档一律不提交。", file=sys.stderr)
+    print(
+        "规则：仅放行数据库脚本 .sql、测试代码、README.md/README.en.md、源码与工程配置；"
+        "docs/、scripts/、WorkBuddy 痕迹、生成需求/对比文档一律不提交。",
+        file=sys.stderr,
+    )
     return 1
 
 
