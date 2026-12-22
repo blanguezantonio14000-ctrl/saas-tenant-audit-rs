@@ -7,6 +7,10 @@
 //! 3. 决策/仲裁/审批/动作全部走 AgentStore，可切 MySQL 落 V12/V14 表。
 
 use crate::state::AppState;
+use agent_identity::{
+    AccessMode, AgentWorkloadIdentity, AuditActor, DualIdentityAuditEvent, SandboxPolicy, SecretRef,
+    TenantSpaceAppScope,
+};
 use agent_runtime::{AgentTask, AgentType, TaskState};
 use agent_store::{ActionRecord, ActionState, ApprovalRecord, EvalContextSnapshot};
 use axum::{
@@ -17,9 +21,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use policy_compiler::analysis::analyze_policy_set;
+use policy_compiler::semantic::{IntentCheck, IntentMatcher, ToolCallFeatures, UserIntent};
 use policy_engine::{
-    ActionType, AgentDecision, ProposedAction, RiskLevel, ValidationContext, Verdict, evaluate, risk_of,
+    ActionType, AgentDecision, ProposedAction, RiskLevel, ValidationContext, Verdict, assess_risk, evaluate,
+    risk_of,
 };
+use policy_gateway::ToolCallRequest;
 use serde::{Deserialize, Serialize};
 use tenant_audit_common::{ApiEnvelope, codes};
 
@@ -66,6 +74,62 @@ pub struct ApprovalRequest {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompilePolicyRequest {
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckIntentRequest {
+    /// 用户意图声明（自然语言，审计用）
+    pub statement: String,
+    /// 明确允许的动作（snake_case 字符串）
+    #[serde(default)]
+    pub allowed_actions: Vec<String>,
+    /// 明确禁止的动作（snake_case 字符串）
+    #[serde(default)]
+    pub forbidden_actions: Vec<String>,
+    pub tenant_id: Option<i64>,
+    /// 待检查的工具调用
+    pub action_type: String,
+    pub call_tenant_id: Option<i64>,
+    #[serde(default)]
+    pub resource: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzePolicyRequest {
+    pub rules: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityAuthorizeRequest {
+    pub identity_id: String,
+    pub agent_type: String,
+    pub issuer: String,
+    pub audience: String,
+    pub token_issuer: String,
+    pub token_audience: String,
+    #[serde(default)]
+    pub secret_env_names: Vec<String>,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    pub required_permission: String,
+    /// 沙箱策略（可选）：提供时检查三态是否允许写
+    pub sandbox: Option<serde_json::Value>,
+    pub tenant_id: i64,
+    pub space_id: Option<String>,
+    pub app_id: Option<String>,
+    /// 审计主体（self / on_behalf_of）
+    pub actor_mode: String,
+    pub user_id: Option<i64>,
+    pub action: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TaskVo {
@@ -84,6 +148,8 @@ struct VerdictVo {
     risk_level: String,
     requires_approval: bool,
     reason: String,
+    /// V1.7 一等输出：结构化风险分级评估
+    risk_assessment: Option<policy_engine::RiskAssessment>,
 }
 
 #[derive(Debug, Serialize)]
@@ -369,6 +435,8 @@ async fn evaluate_policy(State(state): State<AppState>, Json(req): Json<Evaluate
         current_policy_version: state.policy_version.clone(),
         now_sec: chrono::Utc::now().timestamp(),
         approval_granted: req.approved,
+        approval_context: None,
+        strict_approval_window: false,
     };
     let verdict = evaluate(&decision, &ctx);
 
@@ -400,12 +468,23 @@ async fn evaluate_policy(State(state): State<AppState>, Json(req): Json<Evaluate
     }
 
     let (verdict_str, reason, need_approval) = verdict_parts(&verdict);
+    let assessment = assess_risk(
+        &decision.proposed_action.action_type,
+        &format!(
+            "tenant:{}",
+            req.target_tenant
+                .map(|t| t.to_string())
+                .unwrap_or_else(|| "platform".to_owned())
+        ),
+        decision.expires_at.clone(),
+    );
     Json(ApiEnvelope::success(VerdictVo {
         task_id: req.task_id,
         verdict: verdict_str,
         risk_level: decision.risk_level.as_str().to_owned(),
         requires_approval: need_approval,
         reason,
+        risk_assessment: Some(assessment),
     }))
     .into_response()
 }
@@ -609,6 +688,237 @@ async fn rollback_action(State(state): State<AppState>, Path(id): Path<String>) 
 // ---------------------------------------------------------------- 认证 + Router
 
 /// 内部服务认证：只校验 X-Internal-Token，防止未授权服务调用 Agent。
+/// POST /internal/policies/check-intent —— 语义治理：工具调用是否符合用户意图。
+/// 确定性比对（IntentMatcher），不调用 LLM 判断一致性。
+async fn check_intent(State(_state): State<AppState>, Json(req): Json<CheckIntentRequest>) -> Response {
+    let action = match ActionType::parse(&req.action_type) {
+        Some(a) => a,
+        None => return err(codes::BAD_REQUEST, "非法 actionType", StatusCode::BAD_REQUEST),
+    };
+    let allowed: Vec<&str> = req.allowed_actions.iter().map(String::as_str).collect();
+    let forbidden: Vec<&str> = req.forbidden_actions.iter().map(String::as_str).collect();
+    let intent = match UserIntent::from_actions(&req.statement, &allowed, &forbidden, req.tenant_id) {
+        Ok(i) => i,
+        Err(e) => {
+            return err(
+                codes::BAD_REQUEST,
+                format!("意图声明非法: {e}"),
+                StatusCode::BAD_REQUEST,
+            );
+        }
+    };
+    let features = ToolCallFeatures::new(action, req.call_tenant_id, &req.resource);
+    let check = IntentMatcher::check(Some(&intent), &features);
+    let (result, reason, allowed_call) = match check {
+        IntentCheck::Aligned => ("ALIGNED".to_owned(), "工具调用符合用户意图".to_owned(), true),
+        IntentCheck::Misaligned(r) => ("MISALIGNED".to_owned(), r, false),
+        IntentCheck::NoIntentDeclared => (
+            "NO_INTENT".to_owned(),
+            "无意图声明，跳过语义检查".to_owned(),
+            true,
+        ),
+    };
+    Json(ApiEnvelope::success(serde_json::json!({
+        "result": result,
+        "reason": reason,
+        "allowed": allowed_call,
+        "statement": intent.statement,
+    })))
+    .into_response()
+}
+
+/// POST /internal/policies/compile-preview —— 自然语言转正式策略（预览，不生效）。
+/// 对标 AWS NL→Cedar；编译结果仅返回给调用方审阅，生效需人工审批 + 版本升级。
+async fn compile_policy_preview(
+    State(state): State<AppState>,
+    Json(req): Json<CompilePolicyRequest>,
+) -> Response {
+    if req.text.trim().is_empty() {
+        return err(codes::BAD_REQUEST, "策略描述不能为空", StatusCode::BAD_REQUEST);
+    }
+    match state.compiler.compile(&req.text).await {
+        Ok(policy) => {
+            let report = analyze_policy_set(&policy.rules, chrono::Utc::now().timestamp());
+            Json(ApiEnvelope::success(serde_json::json!({
+                "source": policy.source,
+                "compiler": policy.compiler,
+                "rules": policy.rules,
+                "findings": report.findings,
+                "errorCount": report.error_count,
+                "warningCount": report.warning_count,
+                "effective": false,
+                "note": "预览结果，未生效；生效需人工审批与版本升级"
+            })))
+        }
+        .into_response(),
+        Err(e) => err(
+            codes::BAD_REQUEST,
+            format!("策略编译失败: {e:?}"),
+            StatusCode::BAD_REQUEST,
+        ),
+    }
+}
+
+/// POST /internal/policies/analyze —— 策略静态分析（对标 AWS Greenlight 子集）。
+/// 检测冲突/过宽/遮蔽/不可达/过期/风险矛盾；不宣称形式化证明。
+async fn analyze_policy(State(_state): State<AppState>, Json(req): Json<AnalyzePolicyRequest>) -> Response {
+    let rules: Vec<policy_compiler::PolicyRule> =
+        match serde_json::from_value(serde_json::Value::Array(req.rules)) {
+            Ok(r) => r,
+            Err(e) => {
+                return err(
+                    codes::BAD_REQUEST,
+                    format!("策略规则格式非法: {e}"),
+                    StatusCode::BAD_REQUEST,
+                );
+            }
+        };
+    let report = analyze_policy_set(&rules, chrono::Utc::now().timestamp());
+    Json(ApiEnvelope::success(serde_json::json!({
+        "rulesChecked": report.rules_checked,
+        "findings": report.findings,
+        "errorCount": report.error_count,
+        "warningCount": report.warning_count,
+        "hasErrors": report.has_errors(),
+        "note": "确定性静态分析，非形式化证明"
+    })))
+    .into_response()
+}
+
+/// POST /internal/identity/authorize —— 四项身份治理统一判定。
+/// 校验：Agent独立身份+凭证引用、沙箱三态、租户-空间-应用分层、双重身份审计。
+async fn identity_authorize(
+    State(_state): State<AppState>,
+    Json(req): Json<IdentityAuthorizeRequest>,
+) -> Response {
+    let agent_type = match req.agent_type.as_str() {
+        "scheduler" => agent_runtime::AgentType::Scheduler,
+        "security" => agent_runtime::AgentType::Security,
+        "log_analyzer" => agent_runtime::AgentType::LogAnalyzer,
+        _ => return err(codes::BAD_REQUEST, "非法 agentType", StatusCode::BAD_REQUEST),
+    };
+    let mut identity = AgentWorkloadIdentity::new(&req.identity_id, agent_type, &req.issuer, &req.audience);
+    identity.secret_refs = req
+        .secret_env_names
+        .iter()
+        .map(|n| SecretRef::env(n.clone()))
+        .collect();
+    identity.permissions = req.permissions.clone();
+    if let Err(e) = identity.validate() {
+        return err(
+            codes::BAD_REQUEST,
+            format!("身份非法: {e}"),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    if !identity.accepts_token(&req.token_issuer, &req.token_audience) {
+        return err(
+            codes::FORBIDDEN,
+            "身份令牌 issuer/audience 不匹配",
+            StatusCode::FORBIDDEN,
+        );
+    }
+    if !identity.has_permission(&req.required_permission) {
+        return err(codes::FORBIDDEN, "Agent 身份缺少必需权限", StatusCode::FORBIDDEN);
+    }
+    if !identity.serialized_has_no_secret() {
+        return err(
+            codes::FORBIDDEN,
+            "身份上下文疑似含明文凭证",
+            StatusCode::FORBIDDEN,
+        );
+    }
+
+    // 沙箱三态（若提供）
+    let mut sandbox_check = "NOT_PROVIDED".to_owned();
+    if let Some(value) = &req.sandbox {
+        let sandbox: SandboxPolicy = match serde_json::from_value(value.clone()) {
+            Ok(p) => p,
+            Err(e) => {
+                return err(
+                    codes::BAD_REQUEST,
+                    format!("沙箱策略非法: {e}"),
+                    StatusCode::BAD_REQUEST,
+                );
+            }
+        };
+        if let Err(e) = sandbox.validate() {
+            return err(
+                codes::BAD_REQUEST,
+                format!("沙箱策略非法: {e}"),
+                StatusCode::BAD_REQUEST,
+            );
+        }
+        if sandbox.file != AccessMode::Allow || sandbox.command != AccessMode::Allow {
+            return err(
+                codes::FORBIDDEN,
+                "沙箱三态未授权文件/命令写操作",
+                StatusCode::FORBIDDEN,
+            );
+        }
+        sandbox_check = "ALLOWED".to_owned();
+    }
+
+    // 分层权限（请求 scope 必须被声明 scope 覆盖：这里声明即请求，校验自洽）
+    let scope = TenantSpaceAppScope {
+        tenant_id: req.tenant_id,
+        space_id: req.space_id.clone(),
+        app_id: req.app_id.clone(),
+    };
+    if let Err(e) = scope.validate() {
+        return err(
+            codes::BAD_REQUEST,
+            format!("作用域非法: {e}"),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+
+    // 双重身份审计
+    let actor = match req.actor_mode.as_str() {
+        "self" => AuditActor::AgentSelf {
+            identity_id: req.identity_id.clone(),
+        },
+        "on_behalf_of" => AuditActor::OnBehalfOf {
+            identity_id: req.identity_id.clone(),
+            user_id: req.user_id.unwrap_or(0),
+            user_source: "session".to_owned(),
+        },
+        _ => {
+            return err(
+                codes::BAD_REQUEST,
+                "actorMode 必须为 self 或 on_behalf_of",
+                StatusCode::BAD_REQUEST,
+            );
+        }
+    };
+    let event = DualIdentityAuditEvent::new(
+        format!("evt_{}", uuid::Uuid::new_v4().simple()),
+        actor,
+        agent_type,
+        &req.action,
+        scope.clone(),
+        "ALLOW",
+    );
+    if let Err(e) = event.validate() {
+        return err(
+            codes::BAD_REQUEST,
+            format!("审计主体非法: {e}"),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+
+    Json(ApiEnvelope::success(serde_json::json!({
+        "authorized": true,
+        "identityId": identity.identity_id,
+        "permissionKey": scope.permission_key(),
+        "sandbox": sandbox_check,
+        "actorMode": event.actor,
+        "auditEventId": event.event_id,
+        "note": "沙箱执行由部署层容器/microVM 承接；本端点仅做策略判定"
+    })))
+    .into_response()
+}
+
 async fn internal_auth(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -622,6 +932,110 @@ async fn internal_auth(
     next.run(req).await
 }
 
+/// 策略强制执行点（V1.2，对标 AWS Gateway / Google PDP）。
+///
+/// 所有动作执行请求必须先过网关判定，handler 无法绕过。
+/// 从 store 取 action → decision → eval_context，重建工具调用请求交给 GatewayClient。
+/// deny-by-default：查不到 decision / 网关拒绝 / 审计落库失败 → 403，不进 handler。
+async fn policy_enforcement(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path().to_owned();
+    // 只对动作执行强制；只读查询/策略评估/审批提交本身不是工具执行。
+    if !path.ends_with("/execute") {
+        return next.run(req).await;
+    }
+    // 从 /internal/actions/{id}/execute 提取 id
+    let action_id = path
+        .strip_prefix("/internal/actions/")
+        .and_then(|rest| rest.strip_suffix("/execute"))
+        .unwrap_or("");
+    if action_id.is_empty() {
+        return err(
+            codes::FORBIDDEN,
+            "策略网关：无法识别动作 ID",
+            StatusCode::FORBIDDEN,
+        );
+    }
+
+    let task_id = match resolve_task_id(&state, action_id).await {
+        Some(t) => t,
+        None => {
+            return err(
+                codes::FORBIDDEN,
+                "策略网关：动作未评估，拒绝执行",
+                StatusCode::FORBIDDEN,
+            );
+        }
+    };
+    let decision: AgentDecision = match state.store.get_decision(&task_id).await {
+        Some(d) => d,
+        None => {
+            return err(
+                codes::FORBIDDEN,
+                "策略网关：缺少策略决策，拒绝执行",
+                StatusCode::FORBIDDEN,
+            );
+        }
+    };
+    let snap = state.store.get_eval_context(&task_id).await;
+    let tenant_id = snap
+        .as_ref()
+        .and_then(|s| s.target_tenant.or(s.requester_tenant))
+        .or(decision.tenant_id);
+    let tool_name = snap
+        .as_ref()
+        .map(|s| s.requested_tool.clone())
+        .unwrap_or_default();
+    let agent_id = snap
+        .as_ref()
+        .map(|s| s.agent_id.clone())
+        .unwrap_or_else(|| decision.agent_type.clone());
+    let agent_type = match decision.agent_type.as_str() {
+        "scheduler" => AgentType::Scheduler,
+        "security" => AgentType::Security,
+        _ => AgentType::LogAnalyzer,
+    };
+    let mut tc = ToolCallRequest::new(
+        agent_id,
+        agent_type,
+        if tool_name.is_empty() {
+            "execute_action".to_owned()
+        } else {
+            tool_name
+        },
+        decision.proposed_action.action_type.clone(),
+        tenant_id,
+    );
+    tc.task_id = task_id.clone();
+    tc.evidence_refs = decision.evidence_refs.clone();
+    tc.declared_risk = decision.risk_level;
+    tc.summary = decision.summary.clone();
+    tc.approval_granted = state
+        .store
+        .get_approval(&task_id)
+        .await
+        .map(|a| a.approved)
+        .unwrap_or(false);
+    tc.expires_at = decision.expires_at.clone();
+
+    match state.gateway.evaluate(&tc).await {
+        Ok(out) if out.is_allowed() => next.run(req).await,
+        Ok(out) => err(
+            codes::FORBIDDEN,
+            format!("策略网关拒绝: {}", out.reason),
+            StatusCode::FORBIDDEN,
+        ),
+        Err(e) => err(
+            codes::FORBIDDEN,
+            format!("策略网关审计失败: {e}"),
+            StatusCode::FORBIDDEN,
+        ),
+    }
+}
+
 pub fn router(state: AppState) -> Router {
     let internal = Router::new()
         .route("/internal/agent/tasks", post(create_task))
@@ -629,10 +1043,15 @@ pub fn router(state: AppState) -> Router {
         .route("/internal/agent/tasks/{id}/cancel", post(cancel_task))
         .route("/internal/agent/findings", get(list_findings))
         .route("/internal/policies/evaluate", post(evaluate_policy))
+        .route("/internal/policies/compile-preview", post(compile_policy_preview))
+        .route("/internal/policies/check-intent", post(check_intent))
+        .route("/internal/policies/analyze", post(analyze_policy))
+        .route("/internal/identity/authorize", post(identity_authorize))
         .route("/internal/policies/approvals", post(submit_approval))
         .route("/internal/actions/{id}/execute", post(execute_action))
         .route("/internal/actions/{id}", get(get_action))
         .route("/internal/actions/{id}/rollback", post(rollback_action))
+        .layer(middleware::from_fn_with_state(state.clone(), policy_enforcement))
         .layer(middleware::from_fn_with_state(state.clone(), internal_auth));
 
     Router::new()

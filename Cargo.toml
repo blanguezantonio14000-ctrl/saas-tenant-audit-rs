@@ -19,6 +19,12 @@ members = [
     "crates/agent-service",
     # V1.1：Agent 持久化适配层（内存 + MySQL，V12/V13 表唯一写入方）
     "crates/agent-store",
+    # V1.2：策略强制执行点（对标 AWS AgentCore Gateway / Google PDP）
+    "crates/policy-gateway",
+    # V1.3：自然语言转正式策略（NL→结构化DSL + 确定性校验）
+    "crates/policy-compiler",
+    # V1.6：Agent 独立身份 / 沙箱策略 / 分层权限 / 双重身份审计
+    "crates/agent-identity",
 ]
 
 [workspace.package]
@@ -63,3 +69,6 @@ agent-security = { path = "crates/agent-security" }
 task-executor = { path = "crates/task-executor" }
 agent-service = { path = "crates/agent-service" }
 agent-store = { path = "crates/agent-store" }
+policy-gateway = { path = "crates/policy-gateway" }
+policy-compiler = { path = "crates/policy-compiler" }
+agent-identity = { path = "crates/agent-identity" }

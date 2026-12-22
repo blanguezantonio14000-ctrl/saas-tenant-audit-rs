@@ -177,6 +177,14 @@ impl ToolRegistry {
         self.tools.insert(tool.name.clone(), tool);
     }
 
+    /// 列出全部已注册工具名（V1.2：策略网关 deny-by-default 白名单）。
+    /// 输出排序保证判定稳定。
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.tools.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
     /// 列出某 Agent 被授权的工具名（V1.1：审批复评需要重建 ValidationContext）。
     /// 输出排序保证同一策略下复评结果稳定。
     pub fn allowed_tools_for(&self, agent: AgentType) -> Vec<String> {

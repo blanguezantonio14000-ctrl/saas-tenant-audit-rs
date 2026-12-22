@@ -146,6 +146,51 @@ pub struct ValidationContext {
     pub current_policy_version: String,
     pub now_sec: i64,
     pub approval_granted: bool,
+    /// 审批上下文（V1.7）：含审批时刻与有效期；L3 动作必须校验未超时。
+    pub approval_context: Option<ApprovalContext>,
+    /// 严格审批模式：true 时 L3 缺少审批上下文一律 Deny（fail-closed）。
+    pub strict_approval_window: bool,
+}
+
+/// 审批上下文：记录审批时刻与有效期，防止"审批超时放行"反模式。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalContext {
+    pub approver: String,
+    pub approved_at_sec: i64,
+    /// 审批有效期（秒）。None = 无有效期（不推荐，严格模式下拒绝）。
+    pub valid_for_secs: Option<i64>,
+}
+
+impl ApprovalContext {
+    pub fn new(approver: impl Into<String>, approved_at_sec: i64, valid_for_secs: Option<i64>) -> Self {
+        Self {
+            approver: approver.into(),
+            approved_at_sec,
+            valid_for_secs,
+        }
+    }
+
+    /// 审批是否在 now_sec 仍有效。
+    pub fn is_valid_at(&self, now_sec: i64) -> Result<(), String> {
+        if self.approver.trim().is_empty() {
+            return Err("审批人为空".to_owned());
+        }
+        match self.valid_for_secs {
+            None => Err("审批未设置有效期".to_owned()),
+            Some(ttl) => {
+                if ttl <= 0 {
+                    return Err("审批有效期必须为正".to_owned());
+                }
+                if now_sec < self.approved_at_sec {
+                    return Err("审批时间在未来".to_owned());
+                }
+                if now_sec >= self.approved_at_sec + ttl {
+                    return Err("审批已超时".to_owned());
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 /// 策略校验结果。
@@ -223,12 +268,21 @@ pub fn evaluate(decision: &AgentDecision, ctx: &ValidationContext) -> Verdict {
         return Verdict::Deny("L4 动作禁止 Agent 自主执行，需独立人工控制".to_owned());
     }
 
-    // 8. L3：必须人工审批（FR-SEC-004 / §7）。
+    // 8. L3：必须人工审批 + 审批未超时（FR-SEC-004 / §7 / 图1 Fail-Closed）。
     if actual_risk == RiskLevel::L3 {
-        return if ctx.approval_granted {
-            Verdict::Allow
+        if !ctx.approval_granted {
+            return Verdict::RequireApproval("L3 动作需人工审批".to_owned());
+        }
+        // 已审批：校验审批窗口。严格模式缺上下文一律拒绝（fail-closed）。
+        return if let Some(ac) = &ctx.approval_context {
+            match ac.is_valid_at(ctx.now_sec) {
+                Ok(()) => Verdict::Allow,
+                Err(reason) => Verdict::Deny(format!("审批无效: {reason}")),
+            }
+        } else if ctx.strict_approval_window {
+            Verdict::Deny("严格审批模式：L3 缺少审批上下文，拒绝".to_owned())
         } else {
-            Verdict::RequireApproval("L3 动作需人工审批".to_owned())
+            Verdict::Allow // 兼容模式：旧调用方无审批上下文
         };
     }
 
@@ -289,6 +343,76 @@ pub fn can_execute(req: &ActionRequest) -> Result<(), String> {
     Ok(())
 }
 
+/// 风险分级评估（V1.7，一等公民结构化输出）。
+///
+/// 图2："内化为策略计算产物"——把风险等级、依据、审批要求、有效期、
+/// 最大影响范围与可回滚性作为可消费的结构化结果，而非仅存在于 evaluate 内部。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiskAssessment {
+    pub action: ActionType,
+    pub level: RiskLevel,
+    /// 定级依据（规则名 + 动作）
+    pub basis: Vec<String>,
+    pub auto_executable: bool,
+    pub requires_approval: bool,
+    pub agent_forbidden: bool,
+    /// 动作有效期（决策自带，None = 未设置）
+    pub expires_at: Option<String>,
+    /// 最大影响范围描述（租户/平台）
+    pub max_scope: String,
+    /// 是否可安全回滚
+    pub safely_reversible: bool,
+    /// 风险消减措施建议
+    pub mitigations: Vec<String>,
+}
+
+/// 对动作做风险分级评估（纯函数，不依赖 LLM / IO）。
+pub fn assess_risk(action: &ActionType, scope: &str, expires_at: Option<String>) -> RiskAssessment {
+    let level = risk_of(action);
+    let mut basis = vec![
+        format!("action={}", action.as_str()),
+        format!("risk_rule={}", level.as_str()),
+    ];
+    basis.push(format!("scope={scope}"));
+
+    let safely_reversible = match action {
+        ActionType::QueryMetric | ActionType::SearchLog | ActionType::GenerateReport => true,
+        ActionType::AdjustTaskPriority | ActionType::AdjustRateLimit | ActionType::LowerConcurrency => true,
+        ActionType::SuspendTenant => true, // 可恢复
+        ActionType::BanAccount | ActionType::ModifyPermission => true, // 可撤销
+        ActionType::DeleteData | ActionType::ModifyAuditPolicy | ActionType::KeyOperation => false,
+    };
+
+    let mut mitigations = Vec::new();
+    if level >= RiskLevel::L2 {
+        mitigations.push("限定有效期与最大影响范围".to_owned());
+        mitigations.push("记录执行前后状态与审计".to_owned());
+    }
+    if level >= RiskLevel::L3 {
+        mitigations.push("必须人工审批且审批需在有效期内".to_owned());
+    }
+    if level == RiskLevel::L4 {
+        mitigations.push("Agent 禁止自主执行，采用独立人工控制".to_owned());
+    }
+    if !safely_reversible {
+        mitigations.push("不可安全回滚，提高审批等级或禁止自动执行".to_owned());
+    }
+
+    RiskAssessment {
+        action: action.clone(),
+        level,
+        basis,
+        auto_executable: level.auto_executable(),
+        requires_approval: level == RiskLevel::L3 || level == RiskLevel::L4,
+        agent_forbidden: level.agent_forbidden(),
+        expires_at,
+        max_scope: scope.to_owned(),
+        safely_reversible,
+        mitigations,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,6 +448,8 @@ mod tests {
             current_policy_version: "v1".to_owned(),
             now_sec: 1000,
             approval_granted: false,
+            approval_context: None,
+            strict_approval_window: false,
         }
     }
 
@@ -423,6 +549,125 @@ mod tests {
             evaluate(&decision(ActionType::DeleteData, RiskLevel::L4), &c),
             Verdict::Deny(_)
         ));
+    }
+
+    #[test]
+    fn platform_scope_can_cross_tenant() {
+        let d = decision(ActionType::SearchLog, RiskLevel::L0);
+        let mut c = ctx();
+        c.is_platform_scope = true;
+        c.requester_tenant = None;
+        c.target_tenant = Some(999);
+        assert_eq!(evaluate(&d, &c), Verdict::Allow);
+    }
+
+    #[test]
+    fn tenant_cannot_read_platform_scope() {
+        let mut d = decision(ActionType::SearchLog, RiskLevel::L0);
+        d.confident = true;
+        let mut c = ctx();
+        c.is_platform_scope = false;
+        c.requester_tenant = Some(1);
+        c.target_tenant = None; // 平台作用域资源
+        assert!(matches!(evaluate(&d, &c), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn both_none_tenants_allowed_for_non_platform() {
+        // 双方都 None 且非平台：当前实现认为相等（None==None），不拒绝。
+        // 这是边界语义：无租户上下文的调用只能操作无租户资源。
+        let d = decision(ActionType::SearchLog, RiskLevel::L0);
+        let mut c = ctx();
+        c.requester_tenant = None;
+        c.target_tenant = None;
+        assert_eq!(evaluate(&d, &c), Verdict::Allow);
+    }
+
+    #[test]
+    fn cross_tenant_denied_even_for_low_risk() {
+        let d = decision(ActionType::SearchLog, RiskLevel::L0);
+        let mut c = ctx();
+        c.requester_tenant = Some(1);
+        c.target_tenant = Some(2);
+        assert!(matches!(evaluate(&d, &c), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn risk_assessment_is_first_class_output() {
+        let a = assess_risk(
+            &ActionType::SuspendTenant,
+            "tenant:1",
+            Some("1893456000".to_owned()),
+        );
+        assert_eq!(a.level, RiskLevel::L3);
+        assert!(a.requires_approval);
+        assert!(!a.auto_executable);
+        assert!(a.safely_reversible);
+        assert!(a.basis.iter().any(|b| b.contains("risk_rule")));
+        assert!(a.mitigations.iter().any(|m| m.contains("人工审批")));
+    }
+
+    #[test]
+    fn risk_assessment_l4_forbidden() {
+        let a = assess_risk(&ActionType::DeleteData, "tenant:1", None);
+        assert_eq!(a.level, RiskLevel::L4);
+        assert!(a.agent_forbidden);
+        assert!(!a.safely_reversible);
+        assert!(a.mitigations.iter().any(|m| m.contains("禁止自主执行")));
+    }
+
+    #[test]
+    fn risk_assessment_l0_auto() {
+        let a = assess_risk(&ActionType::SearchLog, "tenant:1", None);
+        assert!(a.auto_executable);
+        assert!(!a.requires_approval);
+        assert!(a.mitigations.is_empty());
+    }
+
+    #[test]
+    fn approval_timeout_denied() {
+        // L3 审批已超时 → Deny（图1：审批超时放行是反模式）
+        let mut d = decision(ActionType::SuspendTenant, RiskLevel::L3);
+        d.confident = true;
+        let mut c = ctx();
+        c.approval_granted = true;
+        c.approval_context = Some(ApprovalContext::new("hr_admin", 1000, Some(60)));
+        c.now_sec = 1100; // 超时 100s > 60s
+        c.requested_tool = "suspend_tenant".to_owned();
+        c.agent_allowed_tools = vec!["suspend_tenant".to_owned()];
+        assert!(matches!(evaluate(&d, &c), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn approval_within_window_allowed() {
+        let mut d = decision(ActionType::SuspendTenant, RiskLevel::L3);
+        d.confident = true;
+        let mut c = ctx();
+        c.approval_granted = true;
+        c.approval_context = Some(ApprovalContext::new("hr_admin", 1000, Some(60)));
+        c.now_sec = 1030; // 窗口内
+        c.requested_tool = "suspend_tenant".to_owned();
+        c.agent_allowed_tools = vec!["suspend_tenant".to_owned()];
+        assert_eq!(evaluate(&d, &c), Verdict::Allow);
+    }
+
+    #[test]
+    fn strict_mode_missing_approval_context_denied() {
+        let mut d = decision(ActionType::SuspendTenant, RiskLevel::L3);
+        d.confident = true;
+        let mut c = ctx();
+        c.approval_granted = true;
+        c.approval_context = None;
+        c.strict_approval_window = true;
+        c.requested_tool = "suspend_tenant".to_owned();
+        c.agent_allowed_tools = vec!["suspend_tenant".to_owned()];
+        assert!(matches!(evaluate(&d, &c), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn approval_without_ttl_denied() {
+        let ac = ApprovalContext::new("hr", 1000, None);
+        assert!(ac.is_valid_at(1001).is_err());
     }
 
     #[test]

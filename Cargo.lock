@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "agent-identity"
+version = "0.1.0"
+dependencies = [
+ "agent-runtime",
+ "chrono",
+ "policy-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "agent-log-analyzer"
 version = "0.1.0"
 dependencies = [
@@ -42,6 +53,7 @@ dependencies = [
 name = "agent-service"
 version = "0.1.0"
 dependencies = [
+ "agent-identity",
  "agent-log-analyzer",
  "agent-runtime",
  "agent-scheduler",
@@ -51,7 +63,9 @@ dependencies = [
  "axum",
  "chrono",
  "data-security",
+ "policy-compiler",
  "policy-engine",
+ "policy-gateway",
  "resource-guard",
  "serde",
  "serde_json",
@@ -1306,12 +1320,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "policy-compiler"
+version = "0.1.0"
+dependencies = [
+ "agent-runtime",
+ "async-trait",
+ "chrono",
+ "policy-engine",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "policy-engine"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "policy-gateway"
+version = "0.1.0"
+dependencies = [
+ "agent-runtime",
+ "agent-store",
+ "async-trait",
+ "chrono",
+ "policy-compiler",
+ "policy-engine",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
