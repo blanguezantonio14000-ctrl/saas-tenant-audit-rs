@@ -2,7 +2,7 @@
 
 > Infrastructure extracted from a recruitment platform and made generic. **Yuan** (垣) stands for the tenant boundary; **Heng** (衡) stands for authorization balance and audit traceability.
 >
-> The repository name stays `saas-tenant-audit-rs`. Alternative Chinese name:「多租户审计基座」. 中文说明见 [`README.md`](README.md).
+> Author: [blanguezantonio14000-ctrl](https://github.com/blanguezantonio14000-ctrl). Repository: `saas-tenant-audit-rs`. 中文说明见 [`README.md`](README.md).
 
 Two Rust services, one shared contract crate. No business code, no UI, no binding to any identity vendor. Upstream applications integrate over HTTP and **must not** read or write the `sta_*` tables directly.
 
@@ -254,17 +254,19 @@ Before contributing, read `SECURITY.md`: never put real credentials, production 
 
 > Version tags: `v1.0.0` → `v1.1.0` → `v1.7.0` (all annotated tags).
 
-### 2026-12-22 · V1.2–V1.7 Benchmark Gap Closures (tag `v1.7.0`)
-Six rounds against public capabilities of AWS AgentCore/Greenlight, Google semantic governance, Alibaba DataGuard, Tencent ADP:
+### 2026-12-22 · V1.2 to V1.7 (tag `v1.7.0`)
+Working through the SRS, filling in the pieces the flow was missing:
 
-- **V1.2 Policy enforcement point**: `policy-gateway` crate + agent-service middleware; deny-by-default on every action execution
-- **V1.3 NL→formal policy**: `policy-compiler` with structured DSL, pluggable compilers, deterministic validation
-- **V1.4 Semantic governance**: `UserIntent` + `IntentMatcher` + `check-intent` API
-- **V1.5 Static policy analysis**: 6 finding kinds (conflict/overly-broad/shadowing/unreachable/expired/risk-contradiction) + `analyze` API (Greenlight subset, not formal proof)
-- **V1.6 Agent identity governance**: `agent-identity` crate (workload identity + secret refs, sandbox tri-state, tenant-space-app scope, dual-identity audit)
-- **V1.7 Approval & risk grading**: Fail-Closed approval window, first-class `RiskAssessment`, exhaustive tenant tests, Prompt Injection suite (caught and fixed a real wildcard-Allow injection flaw)
+- **V1.2**: Added `policy-gateway`. Every tool call goes through the gateway first; default is deny, and each verdict is written to the audit log.
+- **V1.3**: Added `policy-compiler`. Natural language becomes structured policy; rule-based and model-based compilers are interchangeable, and a policy only takes effect after validation.
+- **V1.4**: Added semantic governance. Before a call runs, it is checked against the declared user intent; a mismatch is denied.
+- **V1.5**: Added static analysis. It checks six kinds of policy problems: conflict, overly broad, shadowing, unreachable, expired, and risk contradiction.
+- **V1.6**: Added `agent-identity`. Agents get their own workload identity, secrets are stored as references only, sandbox and permissions are decided by policy, and operations are recorded with both actor identities.
+- **V1.7**: Approvals now expire after 5 minutes and an expired one counts as no approval. Risk level is emitted as a first-class field. Added injection tests and fixed a wildcard-allow hole they found.
 
-Verification: `cargo test --workspace --offline` — 44 suites, 347 passed / 0 failed; clippy clean on new crates.
+Four new endpoints: `compile-preview`, `check-intent`, `analyze`, `identity/authorize`.
+
+Verification: `cargo test --workspace --offline` — 44 suites, 347 passed, 0 failed.
 
 ### 2026-12-17 · V1.0 Intelligent Operations Platform (tag `v1.0.0`)
 All 5 phases of `YuanHeng_Enterprise_SRS_V1.0.md` shipped, upgrading the project from an audit base to an intelligent operations platform:

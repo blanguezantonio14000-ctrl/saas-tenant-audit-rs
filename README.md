@@ -2,7 +2,7 @@
 
 > 从招聘平台基础设施层剥离的通用 SaaS 组件。**垣**指租户边界，**衡**指权限制衡与审计留痕。
 >
-> GitHub 仓库名保持 `saas-tenant-audit-rs`；备选中文名为「多租户审计基座」。英文说明见 [`README.en.md`](README.en.md)。
+> 作者：[blanguezantonio14000-ctrl](https://github.com/blanguezantonio14000-ctrl)。仓库：`saas-tenant-audit-rs`。英文说明见 [`README.en.md`](README.en.md)。
 
 两个 Rust 服务，一套共享契约库。不含业务代码、不含前端界面、不绑定任何身份认证厂商。上游应用通过 HTTP 集成，**不直接读写** `sta_*` 表。
 
@@ -293,19 +293,19 @@ cargo run -p audit-service
 
 > 版本标签序列：`v1.0.0` → `v1.1.0` → `v1.7.0`（均为 annotated tag）。
 
-### 2026-12-22 · V1.2–V1.7 一线大厂对标补齐（标签 `v1.7.0`）
-按 SRS 与头部厂商（AWS AgentCore/Greenlight、Google 语义治理、阿里云 DataGuard、腾讯云 ADP）公开能力逐项对照，补齐六轮：
+### 2026-12-22 · V1.2 到 V1.7（标签 `v1.7.0`）
+照着 SRS 往下做，把流程里缺的几块补上：
 
-- **V1.2 策略强制执行点**：新增 `policy-gateway`（`GatewayClient` trait + 本地/远程骨架 + 审计双通道），agent-service 挂 middleware 强制层，动作执行必须先过网关，deny-by-default
-- **V1.3 自然语言转正式策略**：新增 `policy-compiler`（结构化 DSL + 规则/LLM 可插拔编译器 + 确定性校验 + 冲突检测），`compile-preview` API
-- **V1.4 语义治理**：`UserIntent` 结构化意图 + `IntentMatcher` 确定性比对 + `check-intent` API
-- **V1.5 策略静态分析**：6 类检测（冲突/过宽/遮蔽/不可达/过期/风险矛盾）+ 分级 findings + `analyze` API（对标 Greenlight 子集，非形式化证明）
-- **V1.6 Agent 身份治理**：新增 `agent-identity`（独立身份+凭证引用、沙箱三态、租户-空间-应用分层、双重身份审计）+ `identity/authorize` API
-- **V1.7 审批与风险分级**：审批窗口 Fail-Closed（超时拒绝）、`RiskAssessment` 一等输出、租户维度穷尽验证、Prompt Injection 专项测试（抓到并修复通配 Allow 注入漏洞）
+- **V1.2**：加 `policy-gateway`。工具调用先过网关，默认拒绝，判定结果写审计。
+- **V1.3**：加 `policy-compiler`。把自然语言转成结构化策略，规则编译和模型编译可换，校验通过才生效。
+- **V1.4**：加语义治理。调用前先比对声明的用户意图，不符就拒。
+- **V1.5**：加静态分析。检查策略冲突、过宽、遮蔽、不可达、过期、风险矛盾六类问题。
+- **V1.6**：加 `agent-identity`。Agent 用独立身份，凭证只存引用，沙箱和权限按策略判定，操作记双人身份审计。
+- **V1.7**：审批加 5 分钟有效期，过期按未审批处理；风险等级作为独立字段输出；补了注入攻击测试，修掉一个通配放行的漏洞。
 
-安全铁律延续：确定性路径不调 LLM；审批超时不放行；L4 禁止自主执行；注入文本不改变权限。
+新增 4 个接口：`compile-preview`、`check-intent`、`analyze`、`identity/authorize`。
 
-验证：`cargo test --workspace --offline` **44 套件 347 测试全过 / 0 失败**；clippy 新 crate 0 警告。
+验证：`cargo test --workspace --offline` 44 套件 347 个测试通过，0 失败。
 
 ### 2026-12-17 · V1.0 智能调度与安全治理平台（标签 `v1.0.0`）
 基于 `YuanHeng_Enterprise_SRS_V1.0.md` 完成 5 阶段全部建设，从「审计基座」升级为「智能运维平台」：
